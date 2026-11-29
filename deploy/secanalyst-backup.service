@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the SecAnalyst database
+
+[Service]
+Type=oneshot
+User=secanalyst
+Group=secanalyst
+Environment=DATABASE_PATH=/var/lib/secanalyst/secanalyst.db
+Environment=BACKUP_DIR=/var/backups/secanalyst
+ExecStart=/opt/secanalyst/deploy/backup.sh

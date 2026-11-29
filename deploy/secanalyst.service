@@ -1,0 +1,38 @@
+[Unit]
+Description=SecAnalyst security operations workspace
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=secanalyst
+Group=secanalyst
+WorkingDirectory=/opt/secanalyst
+# Root-owned, mode 0600. Holds every credential the app uses.
+EnvironmentFile=/etc/secanalyst/secanalyst.env
+Environment=NODE_ENV=production
+# Listen on loopback only; nginx terminates TLS in front.
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=5
+
+# Sandboxing: the service can write only to its data directory and build cache.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/secanalyst /opt/secanalyst/.next/cache
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
