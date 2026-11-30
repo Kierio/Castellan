@@ -6,10 +6,6 @@
       <stop offset="0" stop-color="#1c1c1a"/>
       <stop offset="1" stop-color="#0d0d0d"/>
     </linearGradient>
-    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="285.94" cy="160" r="360">
-      <stop offset="0" stop-color="#3987e5" stop-opacity="0.2"/>
-      <stop offset="1" stop-color="#3987e5" stop-opacity="0"/>
-    </radialGradient>
     <clipPath id="panel"><rect width="1280" height="320" rx="22"/></clipPath>
     <mask id="m-cut" maskUnits="userSpaceOnUse" x="100" y="90" width="312" height="350">
       <path d="M130 118H182V166H230V118H282V166H330V118H382V276C382 346 326 392 256 416C186 392 130 346 130 276Z" fill="#fff" stroke="#fff" stroke-width="12" stroke-linejoin="round"/>
@@ -25,7 +21,6 @@
   </defs>
   <g clip-path="url(#panel)">
     <rect width="1280" height="320" fill="url(#bg)"/>
-    <rect width="1280" height="320" fill="url(#glow)"/>
     <path d="M0 320V298H-51V286H-21V298H1V286H31V298H53V286H83V298H105V286H135V298H157V286H187V298H209V286H239V298H261V286H291V298H313V286H343V298H365V286H395V298H417V286H447V298H469V286H499V298H521V286H551V298H573V286H603V298H625V286H655V298H677V286H707V298H729V286H759V298H781V286H811V298H833V286H863V298H885V286H915V298H937V286H967V298H989V286H1019V298H1041V286H1071V298H1093V286H1123V298H1145V286H1175V298H1197V286H1227V298H1249V286H1279V298H1301V286H1331V298H1280V320Z" fill="#fff" fill-opacity="0.045"/>
   </g>
   <rect x="1" y="1" width="1278" height="318" rx="21" fill="none" stroke="#2c2c2a" stroke-width="2"/>
