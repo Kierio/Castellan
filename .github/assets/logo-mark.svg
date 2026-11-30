@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="112 100 288 334" width="288" height="334" role="img" aria-labelledby="t">
+  <title id="t">Castellan</title>
+  <defs><mask id="m-cut" maskUnits="userSpaceOnUse" x="100" y="90" width="312" height="350">
+      <path d="M130 118H182V166H230V118H282V166H330V118H382V276C382 346 326 392 256 416C186 392 130 346 130 276Z" fill="#fff" stroke="#fff" stroke-width="12" stroke-linejoin="round"/>
+      <circle cx="256" cy="252" r="31" fill="#000"/>
+      <path d="M245 268H267L279 336H233Z" fill="#000" stroke="#000" stroke-width="8" stroke-linejoin="round"/>
+    </mask>
+    <linearGradient id="m-blue" gradientUnits="userSpaceOnUse" x1="256" y1="112" x2="256" y2="422">
+      <stop offset="0" stop-color="#5a9ff0"/>
+      <stop offset="0.55" stop-color="#3987e5"/>
+      <stop offset="1" stop-color="#256abf"/>
+    </linearGradient></defs>
+  <rect x="100" y="90" width="312" height="350" fill="url(#m-blue)" mask="url(#m-cut)"/>
+</svg>

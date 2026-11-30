@@ -1,4 +1,6 @@
-# Castellan
+<h1 align="center">
+  <img src=".github/assets/banner.svg" alt="Castellan" width="100%">
+</h1>
 
 A security operations workspace for a one-person security function. It pulls posture data from your vulnerability scanner (Tenable or Qualys), Microsoft Defender, Azure, Entra ID and Auvik into one place, turns it into work that largely chases itself (remediation items raised, assigned and closed against scan results; alerts triaged in bulk or by rule; incidents), and keeps the governance records the role is expected to produce: a risk register, recurring checks with a completion log, a compliance tracker that collects its own evidence, supplier and policy registers, and a monthly management report.
 

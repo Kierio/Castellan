@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-labelledby="t d">
+  <title id="t">Castellan</title>
+  <desc id="d">Security operations workspace for a team of one</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1c1c1a"/>
+      <stop offset="1" stop-color="#0d0d0d"/>
+    </linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="285.94" cy="160" r="360">
+      <stop offset="0" stop-color="#3987e5" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#3987e5" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="panel"><rect width="1280" height="320" rx="22"/></clipPath>
+    <mask id="m-cut" maskUnits="userSpaceOnUse" x="100" y="90" width="312" height="350">
+      <path d="M130 118H182V166H230V118H282V166H330V118H382V276C382 346 326 392 256 416C186 392 130 346 130 276Z" fill="#fff" stroke="#fff" stroke-width="12" stroke-linejoin="round"/>
+      <circle cx="256" cy="252" r="31" fill="#000"/>
+      <path d="M245 268H267L279 336H233Z" fill="#000" stroke="#000" stroke-width="8" stroke-linejoin="round"/>
+    </mask>
+    <linearGradient id="m-blue" gradientUnits="userSpaceOnUse" x1="256" y1="112" x2="256" y2="422">
+      <stop offset="0" stop-color="#5a9ff0"/>
+      <stop offset="0.55" stop-color="#3987e5"/>
+      <stop offset="1" stop-color="#256abf"/>
+    </linearGradient>
+    <clipPath id="g0"><rect x="-5" y="-5" width="61.8" height="70"/></clipPath><clipPath id="g1"><rect x="-5" y="-5" width="64" height="70"/></clipPath><clipPath id="g2"><rect x="-5" y="-5" width="44" height="70"/></clipPath><clipPath id="g3"><rect x="0" y="-5" width="48" height="70"/></clipPath><clipPath id="g4"><rect x="-5" y="-5" width="43" height="70"/></clipPath><clipPath id="g5"><rect x="-5" y="-5" width="39" height="70"/></clipPath><clipPath id="g6"><rect x="-5" y="-5" width="39" height="70"/></clipPath><clipPath id="g7"><rect x="-5" y="-5" width="64" height="70"/></clipPath><clipPath id="g8"><rect x="-5" y="-5" width="56" height="70"/></clipPath>
+  </defs>
+  <g clip-path="url(#panel)">
+    <rect width="1280" height="320" fill="url(#bg)"/>
+    <rect width="1280" height="320" fill="url(#glow)"/>
+    <path d="M0 320V298H-51V286H-21V298H1V286H31V298H53V286H83V298H105V286H135V298H157V286H187V298H209V286H239V298H261V286H291V298H313V286H343V298H365V286H395V298H417V286H447V298H469V286H499V298H521V286H551V298H573V286H603V298H625V286H655V298H677V286H707V298H729V286H759V298H781V286H811V298H833V286H863V298H885V286H915V298H937V286H967V298H989V286H1019V298H1041V286H1071V298H1093V286H1123V298H1145V286H1175V298H1197V286H1227V298H1249V286H1279V298H1301V286H1331V298H1280V320Z" fill="#fff" fill-opacity="0.045"/>
+  </g>
+  <rect x="1" y="1" width="1278" height="318" rx="21" fill="none" stroke="#2c2c2a" stroke-width="2"/>
+  <g transform="translate(157.94 22.5) scale(0.5)"><rect x="100" y="90" width="312" height="350" fill="url(#m-blue)" mask="url(#m-cut)"/></g>
+  <g transform="translate(397.94 92) scale(1.14)" fill="none" stroke="#f0efec" stroke-width="10" stroke-linejoin="miter" stroke-miterlimit="10"><g transform="translate(5 5)"><g clip-path="url(#g0)"><path d="M52.98 10.72A30 30 0 1 0 52.98 49.28"/></g></g><g transform="translate(79.8 5)"><g clip-path="url(#g1)"><path d="M-3.857 75L30.857 -15"/><path d="M57.857 75L23.143 -15"/><path d="M8.87 42H45.13"/></g></g><g transform="translate(157.8 5)"><g clip-path="url(#g2)"><path d="M30.93 6.4A17 15 0 1 0 17 30A17 15 0 1 1 3.07 53.6"/></g></g><g transform="translate(212.8 5)"><g clip-path="url(#g3)"><path d="M0 0H48"/><path d="M24 0V65"/></g></g><g transform="translate(282.8 5)"><g clip-path="url(#g4)"><path d="M38 0H0V60H38"/><path d="M0 30H32"/></g></g><g transform="translate(345.8 5)"><g clip-path="url(#g5)"><path d="M0 -5V60H34"/></g></g><g transform="translate(399.8 5)"><g clip-path="url(#g6)"><path d="M0 -5V60H34"/></g></g><g transform="translate(449.8 5)"><g clip-path="url(#g7)"><path d="M-3.857 75L30.857 -15"/><path d="M57.857 75L23.143 -15"/><path d="M8.87 42H45.13"/></g></g><g transform="translate(529.8 5)"><g clip-path="url(#g8)"><path d="M0 65V-5"/><path d="M46 65V-5"/><path d="M-9.2 -19L55.2 79"/></g></g></g>
+  <text x="398.94" y="217.8" fill="#c3c2b7" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="27" letter-spacing="0.3">Security operations workspace for a team of one</text>
+</svg>
