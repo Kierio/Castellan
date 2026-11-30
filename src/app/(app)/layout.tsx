@@ -10,7 +10,7 @@ import { getShellStatus } from "@/server/data/shell";
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user, counts, demoSources, failingSources } = await getShellStatus();
+  const { user, counts, cover, demoSources, failingSources } = await getShellStatus();
 
   const footer = (
     <div className="space-y-2">
@@ -43,8 +43,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]">
       <Sidebar counts={counts} footer={footer} />
       <div className="min-w-0">
-        {(demoSources.length > 0 || failingSources.length > 0) && (
+        {(demoSources.length > 0 || failingSources.length > 0 || cover) && (
           <div className="no-print space-y-px text-xs">
+            {cover && (
+              <p className="bg-accent-wash px-4 py-2 md:px-8">
+                <strong className="font-semibold">Cover is on:</strong> {cover.deputy} is covering for the analyst
+                {cover.until ? ` until ${cover.until.split("-").reverse().join("/")}` : ""}.{" "}
+                <Link href="/cover" className={linkClass}>
+                  What to do
+                </Link>
+              </p>
+            )}
             {failingSources.length > 0 && (
               <p className="bg-critical-wash px-4 py-2 md:px-8">
                 <strong className="font-semibold">Sync failing:</strong> {failingSources.join(", ")}. Data

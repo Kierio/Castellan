@@ -12,8 +12,16 @@ type Options = {
   method?: "GET" | "POST";
   headers?: Record<string, string>;
   body?: unknown;
+  /** Sent as application/x-www-form-urlencoded. Use instead of `body`. */
+  form?: Record<string, string>;
+  accept?: string;
   timeoutMs?: number;
   retries?: number;
+  /**
+   * Treat HTTP 409 as "slow down" (Qualys signals its rate and concurrency
+   * limits this way) and wait for the time the response asks for.
+   */
+  conflictMeansThrottled?: boolean;
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -46,6 +54,9 @@ export function assertSafeUrl(raw: string, allowHosts: string[], label: string):
 
 /** Pull a short human-readable reason out of a vendor error body. */
 function vendorMessage(text: string): string {
+  // Qualys: <SIMPLE_RETURN><RESPONSE><CODE>1965</CODE><TEXT>…</TEXT>
+  const xml = /<TEXT>([^<]{1,240})<\/TEXT>/.exec(text);
+  if (xml) return xml[1].trim();
   try {
     const json = JSON.parse(text) as Record<string, unknown>;
     const err = json.error as Record<string, unknown> | string | undefined;
@@ -62,14 +73,18 @@ function vendorMessage(text: string): string {
 }
 
 /**
- * JSON request to a vendor API. Follows no redirects, retries on throttling
- * and transient errors (honouring Retry-After), and never puts request
- * headers or the URL's query string into an error message.
+ * Request to a vendor API, returning the response body as text. Follows no
+ * redirects, retries on throttling and transient errors (honouring
+ * Retry-After), and never puts request headers or the URL's query string
+ * into an error message.
  */
-export async function httpJson<T>(rawUrl: string, options: Options): Promise<T> {
-  const { label, allowHosts, method = "GET", headers = {}, body, timeoutMs = 30_000 } = options;
+export async function httpText(rawUrl: string, options: Options): Promise<string> {
+  const { label, allowHosts, method = "GET", headers = {}, body, form, timeoutMs = 30_000 } = options;
   const retries = options.retries ?? 3;
   const url = assertSafeUrl(rawUrl, allowHosts, label);
+  const contentType =
+    form !== undefined ? "application/x-www-form-urlencoded" : body !== undefined ? "application/json" : null;
+  const payload = form !== undefined ? new URLSearchParams(form).toString() : body !== undefined ? JSON.stringify(body) : undefined;
 
   for (let attempt = 0; ; attempt++) {
     let response: Response;
@@ -77,11 +92,11 @@ export async function httpJson<T>(rawUrl: string, options: Options): Promise<T> 
       response = await fetch(url, {
         method,
         headers: {
-          Accept: "application/json",
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          Accept: options.accept ?? "application/json",
+          ...(contentType ? { "Content-Type": contentType } : {}),
           ...headers,
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: payload,
         redirect: "error",
         cache: "no-store",
         signal: AbortSignal.timeout(timeoutMs),
@@ -101,6 +116,17 @@ export async function httpJson<T>(rawUrl: string, options: Options): Promise<T> 
       await sleep(Math.min(wait, 60) * 1000);
       continue;
     }
+    if (response.status === 409 && options.conflictMeansThrottled) {
+      const toWait = Number(response.headers.get("x-ratelimit-towait-sec"));
+      // A long wait means the hourly allowance is spent: give up and let the next scheduled sync retry.
+      if (Number.isFinite(toWait) && toWait > 90) {
+        throw new ConnectorError(`${label}: API rate limit reached; it asks to wait ${Math.ceil(toWait / 60)} minutes.`, 409);
+      }
+      if (attempt < retries) {
+        await sleep((Number.isFinite(toWait) && toWait > 0 ? toWait : 15) * 1000);
+        continue;
+      }
+    }
 
     const text = await response.text();
     if (!response.ok) {
@@ -110,11 +136,17 @@ export async function httpJson<T>(rawUrl: string, options: Options): Promise<T> 
         response.status,
       );
     }
-    if (!text) return undefined as T;
-    try {
-      return JSON.parse(text) as T;
-    } catch {
-      throw new ConnectorError(`${label} returned a response that was not JSON.`);
-    }
+    return text;
+  }
+}
+
+/** JSON request to a vendor API. Same safeguards as httpText. */
+export async function httpJson<T>(rawUrl: string, options: Options): Promise<T> {
+  const text = await httpText(rawUrl, options);
+  if (!text) return undefined as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ConnectorError(`${options.label} returned a response that was not JSON.`);
   }
 }

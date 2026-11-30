@@ -3,7 +3,7 @@ import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import type { Db } from "@/server/db/client";
 import { assets, type AssetRow } from "@/server/db/schema";
 
-export type AssetSource = "tenable" | "defender" | "auvik" | "azure";
+export type AssetSource = "tenable" | "qualys" | "defender" | "auvik" | "azure";
 export type AssetType = AssetRow["type"];
 
 export type AssetInput = {
@@ -18,6 +18,7 @@ export type AssetInput = {
 
 const COLS = {
   tenable: { id: "tenableId", seen: "tenableSeenAt" },
+  qualys: { id: "qualysId", seen: "qualysSeenAt" },
   defender: { id: "defenderId", seen: "defenderSeenAt" },
   auvik: { id: "auvikId", seen: "auvikSeenAt" },
   azure: { id: "azureId", seen: "azureSeenAt" },
@@ -68,8 +69,8 @@ export function createAssetUpserter(db: Pick<Db, "select" | "insert" | "update">
           fqdn: existing.fqdn ?? input.fqdn ?? null,
           ip: input.ip ?? existing.ip,
           mac: existing.mac ?? input.mac ?? null,
-          // Tenable reports the fullest OS string, so it wins; other sources only fill a gap.
-          os: source === "tenable" ? (input.os ?? existing.os) : (existing.os ?? input.os ?? null),
+          // The scanner reports the fullest OS string, so it wins; other sources only fill a gap.
+          os: source === "tenable" || source === "qualys" ? (input.os ?? existing.os) : (existing.os ?? input.os ?? null),
           type: existing.type === "other" && input.type ? input.type : existing.type,
         })
         .where(eq(assets.id, existing.id))
@@ -99,6 +100,7 @@ export function createAssetUpserter(db: Pick<Db, "select" | "insert" | "update">
 
 const allSourcesEmpty = and(
   isNull(assets.tenableId),
+  isNull(assets.qualysId),
   isNull(assets.defenderId),
   isNull(assets.auvikId),
   isNull(assets.azureId),

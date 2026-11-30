@@ -47,7 +47,7 @@ describe("Tenable sync", () => {
     const vulns = demoTenableVulns(later).filter((v) => v.plugin?.id !== 900306);
     const summary = applyTenable({ assets: demoTenableAssets(), vulns }, later);
     expect(summary.removed).toBeGreaterThan(0);
-    const smb = db.select().from(vulnerabilities).where(sql`${vulnerabilities.pluginId} = '900306'`).get();
+    const smb = db.select().from(vulnerabilities).where(sql`${vulnerabilities.externalId} = '900306'`).get();
     expect(db.select().from(findings).where(sql`${findings.vulnerabilityId} = ${smb!.id} AND ${findings.state} != 'fixed'`).all()).toEqual([]);
   });
 });
@@ -56,7 +56,7 @@ describe("KEV flags", () => {
   it("flags vulnerabilities whose CVE is on the list, and clears them when it is not", () => {
     db.insert(kevEntries).values({ cve: "CVE-2021-44228", dueDate: "2021-12-24", ransomware: true }).run();
     recomputeKevFlags(db);
-    const log4j = db.select().from(vulnerabilities).where(sql`${vulnerabilities.pluginId} = '900101'`).get()!;
+    const log4j = db.select().from(vulnerabilities).where(sql`${vulnerabilities.externalId} = '900101'`).get()!;
     expect(log4j.kev).toBe(true);
     expect(log4j.kevRansomware).toBe(true);
     expect(db.select().from(vulnerabilities).where(sql`${vulnerabilities.kev} = 1`).all()).toHaveLength(1);
@@ -88,7 +88,7 @@ describe("SLA in SQL", () => {
     const breachedBefore = computeMetrics(new Date(t))["vuln.sla_breached"];
     expect(breachedBefore).toBeGreaterThan(0);
 
-    const log4j = db.select().from(vulnerabilities).where(sql`${vulnerabilities.pluginId} = '900101'`).get()!;
+    const log4j = db.select().from(vulnerabilities).where(sql`${vulnerabilities.externalId} = '900101'`).get()!;
     const covered = db.select().from(findings).where(sql`${findings.vulnerabilityId} = ${log4j.id} AND ${findings.state} != 'fixed'`).all().length;
     db.insert(exceptions)
       .values({

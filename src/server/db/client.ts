@@ -11,18 +11,36 @@ export type Db = BetterSQLite3Database<typeof schema>;
 
 const globalForDb = globalThis as unknown as { __secanalystDb?: Db };
 
+/**
+ * Apply pending migrations to an open connection and return the typed handle.
+ *
+ * Foreign keys are switched off for the duration. Some migrations rebuild a
+ * table (create a copy, drop the original, rename), and with enforcement on,
+ * dropping the original would cascade-delete every row that refers to it.
+ * The setting cannot be changed inside a transaction, which is where the
+ * migrator runs, so it is done here, and the result is checked afterwards.
+ */
+export function migrateSqlite(sqlite: Database.Database): Db {
+  sqlite.pragma("foreign_keys = OFF");
+  const db = drizzle(sqlite, { schema });
+  migrate(db, { migrationsFolder: path.join(process.cwd(), "drizzle") });
+  sqlite.pragma("foreign_keys = ON");
+  const broken = sqlite.pragma("foreign_key_check") as unknown[];
+  if (broken.length > 0) {
+    throw new Error(`Database migration left ${broken.length} broken reference(s). Restore the last backup.`);
+  }
+  return db;
+}
+
 function open(file: string): Db {
   if (file !== ":memory:") {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   }
   const sqlite = new Database(file);
   sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("foreign_keys = ON");
   sqlite.pragma("busy_timeout = 5000");
   sqlite.pragma("synchronous = NORMAL");
-  const db = drizzle(sqlite, { schema });
-  migrate(db, { migrationsFolder: path.join(process.cwd(), "drizzle") });
-  return db;
+  return migrateSqlite(sqlite);
 }
 
 /** Process-wide database handle. Migrations run when it is first opened. */

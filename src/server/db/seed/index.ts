@@ -1,4 +1,5 @@
 import "server-only";
+import { eq } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import {
   controls,
@@ -12,8 +13,44 @@ import {
 import { getSetting, setSetting } from "@/server/settings";
 import { PLAYBOOK_SEEDS, RISK_SEEDS, TASK_SEEDS } from "./content";
 import { FRAMEWORK_SEEDS } from "./frameworks";
+import { defaultMeasureFor, defaultTaskFor, suggestTheme } from "./themes";
 
 const DAY = 86_400_000;
+
+const THEMES_FLAG = "seed.themes.v1";
+
+/**
+ * Give each control a topic, and a starting measure and task where one is
+ * plain evidence for it. Runs once per database: after that the links are
+ * yours, and one you clear is never put back.
+ */
+function suggestThemesOnce() {
+  if (getSetting(THEMES_FLAG, false)) return;
+  const db = getDb();
+  const taskIds = new Map(
+    db
+      .select({ id: taskTemplates.id, slug: taskTemplates.slug })
+      .from(taskTemplates)
+      .all()
+      .map((t) => [t.slug, t.id]),
+  );
+  db.transaction((tx) => {
+    for (const control of tx.select().from(controls).all()) {
+      const theme = control.theme ?? suggestTheme(control.title, control.grp, control.frameworkSlug, control.ref);
+      const taskSlug = defaultTaskFor(control.frameworkSlug, control.ref, theme);
+      const next = {
+        theme,
+        measure: control.measure ?? defaultMeasureFor(control.frameworkSlug, control.ref, theme),
+        taskTemplateId: control.taskTemplateId ?? (taskSlug ? (taskIds.get(taskSlug) ?? null) : null),
+      };
+      if (next.theme === control.theme && next.measure === control.measure && next.taskTemplateId === control.taskTemplateId) {
+        continue;
+      }
+      tx.update(controls).set(next).where(eq(controls.id, control.id)).run();
+    }
+  });
+  setSetting(THEMES_FLAG, true);
+}
 
 /**
  * Idempotent. Reference content (frameworks, playbooks, task templates) is
@@ -66,6 +103,8 @@ export function runSeeds(now = new Date()) {
         .run();
     }
   });
+
+  suggestThemesOnce();
 
   if (getSetting("seed.samples", false)) return;
   db.transaction((tx) => {

@@ -17,7 +17,7 @@ import {
 import { SOURCE_LABEL } from "@/lib/connectors-meta";
 import { DAY_MS, formatDate, formatDateTime, formatNumber, titleCase } from "@/lib/format";
 import { one, type SearchParams } from "@/lib/page-types";
-import { saveReportNotes } from "@/server/actions/settings";
+import { refreezeReport, saveReportNotes } from "@/server/actions/settings";
 import { requireUser } from "@/server/auth/guard";
 import { getMonthlyReport } from "@/server/data/report";
 import { RISK_LEVEL_LABEL, riskLevel, type RiskLevel } from "@/server/domain/risk";
@@ -89,7 +89,13 @@ export default async function ReportPage({ searchParams }: { searchParams: Searc
     <div className="mx-auto max-w-4xl">
       <PageHeader
         title={`Security report: ${month.label}`}
-        description={`Generated ${formatDateTime(r.generatedAt)}${month.isCurrent ? ". The month is still in progress, so figures will move." : ""}`}
+        description={
+          r.frozenAt
+            ? r.frozenAt.getTime() > month.end.getTime() + 2 * DAY_MS
+              ? `Frozen on ${formatDateTime(r.frozenAt)}, some time after the month closed, so figures described as "now" are as of that date.`
+              : `Frozen on ${formatDateTime(r.frozenAt)}, as it stood when the month closed.`
+            : `Generated ${formatDateTime(r.generatedAt)}${month.isCurrent ? ". The month is still in progress, so figures will move." : " from current data: no copy was frozen when this month closed."}`
+        }
         actions={
           <>
             <Link href={`/reports?month=${month.previous}`} className={buttonClass("secondary")}>
@@ -104,6 +110,28 @@ export default async function ReportPage({ searchParams }: { searchParams: Searc
           </>
         }
       />
+
+      {user.role === "Admin" && !month.isCurrent && (
+        <ActionForm action={refreezeReport} className="no-print mb-4 flex flex-wrap items-center gap-2 text-xs text-ink-2">
+          <input type="hidden" name="month" value={month.key} />
+          <SubmitButton
+            variant="ghost"
+            size="sm"
+            confirm={
+              r.frozenAt
+                ? "Replace the frozen report with one built from today's data? The original figures are not kept."
+                : undefined
+            }
+          >
+            {r.frozenAt ? "Rebuild from current data" : "Freeze this report now"}
+          </SubmitButton>
+          <span>
+            {r.frozenAt
+              ? "Only if the frozen copy was wrong, for example a data source was down at month end."
+              : "Stores the figures as they are now, so later changes do not alter this report."}
+          </span>
+        </ActionForm>
+      )}
 
       {(r.demoSources.length > 0 || r.failingSources.length > 0) && (
         <p className="mb-6 rounded-md border border-warning bg-warning-wash px-3 py-2 text-sm">
@@ -157,6 +185,15 @@ export default async function ReportPage({ searchParams }: { searchParams: Searc
             note={vuln.meanDaysToFix != null ? `${Math.round(vuln.meanDaysToFix)} days on average to fix` : "this month"}
           />
           <Figure label="Active exceptions" value={formatNumber(vuln.exceptions)} note="accepted for a fixed period" />
+          <Figure
+            label="Fixes confirmed by scan"
+            value={formatNumber(vuln.verified ?? 0)}
+            note={
+              (vuln.unconfirmed ?? 0) > 0
+                ? `${vuln.unconfirmed} more reported as fixed but not yet confirmed`
+                : "remediation items closed this month"
+            }
+          />
         </div>
         {vuln.overdue.length > 0 && (
           <div className="mt-4 rounded-lg border border-line bg-surface">
@@ -181,7 +218,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Searc
                       <SeverityBadge severity={v.severity} />
                     </Td>
                     <Td align="right">{v.breached}</Td>
-                    <Td align="right">{Math.round((r.generatedAt.getTime() - v.oldest) / DAY_MS)}</Td>
+                    <Td align="right">{Math.round((r.generatedAt - v.oldest) / DAY_MS)}</Td>
                   </tr>
                 ))}
               </tbody>
@@ -195,7 +232,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Searc
           <Figure label="Alerts received" value={formatNumber(alertTotal)}
             note={`${detection.alertsBySource.reduce((s, a) => s + a.high, 0)} high or critical`} />
           <Figure label="Awaiting triage now" value={formatNumber(m["alerts.new"])} />
-          <Figure label="Incidents this month" value={detection.incidents.filter((i) => i.openedAt >= month.start && i.openedAt < month.end).length} />
+          <Figure label="Incidents this month" value={detection.incidents.filter((i) => i.openedAt >= month.start.getTime() && i.openedAt < month.end.getTime()).length} />
           <Figure label="Incidents open now" value={m["incidents.open"]} />
         </div>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -322,7 +359,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Searc
       </Section>
 
       <p className="mt-8 text-xs text-muted">
-        Sources: Tenable, Microsoft Defender XDR, Defender for Cloud, Entra ID, Auvik and records kept in SecAnalyst.
+        Sources: {r.scanner ?? "the vulnerability scanner"}, Microsoft Defender XDR, Defender for Cloud, Entra ID, Auvik and records kept in SecAnalyst.
         Month-over-month movements come from daily snapshots and are blank until a month has data at both ends.
       </p>
     </div>

@@ -1,10 +1,8 @@
 import "server-only";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { getDb } from "@/server/db/client";
-import { exceptions, findings, remediations, vulnerabilities } from "@/server/db/schema";
 import { getEnv } from "@/server/env";
-import { clearAssetSource, createAssetUpserter, retireUnseenAssets } from "../assets";
+import type { AssetInput } from "../assets";
 import { httpJson } from "../http";
+import { applyScan, purgeScanner, type ScannedFinding } from "../scanner";
 import { ConnectorError, type Connector, type SyncSummary } from "../types";
 import { demoTenableAssets, demoTenableVulns } from "./demo";
 import { mapTenableAsset, mapTenableVuln, type TenableAsset, type TenableVuln } from "./map";
@@ -74,80 +72,21 @@ export function applyTenable(
   payload: { assets: TenableAsset[]; vulns: TenableVuln[] },
   now: Date,
 ): SyncSummary {
-  const db = getDb();
-  return db.transaction((tx) => {
-    const upsertAsset = createAssetUpserter(tx, "tenable", now);
-    let assetCount = 0;
-    for (const raw of payload.assets) {
-      const mapped = mapTenableAsset(raw);
-      if (mapped && upsertAsset(mapped) != null) assetCount++;
-    }
-
-    const vulnIds = new Map(
-      tx.select({ id: vulnerabilities.id, pluginId: vulnerabilities.pluginId }).from(vulnerabilities).all()
-        .map((v) => [v.pluginId, v.id]),
-    );
-    const seenPlugins = new Set<string>();
-    let open = 0;
-    let fixed = 0;
-
-    for (const raw of payload.vulns) {
-      const m = mapTenableVuln(raw, now);
-      if (!m) continue;
-      const assetId = upsertAsset(m.asset);
-      if (assetId == null) continue;
-
-      let vulnerabilityId = vulnIds.get(m.vulnerability.pluginId);
-      if (vulnerabilityId == null) {
-        vulnerabilityId = tx.insert(vulnerabilities).values(m.vulnerability).returning({ id: vulnerabilities.id }).get().id;
-        vulnIds.set(m.vulnerability.pluginId, vulnerabilityId);
-      } else if (!seenPlugins.has(m.vulnerability.pluginId)) {
-        tx.update(vulnerabilities).set(m.vulnerability).where(eq(vulnerabilities.id, vulnerabilityId)).run();
-      }
-      seenPlugins.add(m.vulnerability.pluginId);
-
-      tx.insert(findings)
-        .values({
-          vulnerabilityId,
-          assetId,
-          port: m.port,
-          protocol: m.protocol,
-          state: m.state,
-          firstSeen: m.firstSeen,
-          lastSeen: now,
-          fixedAt: m.fixedAt,
-        })
-        .onConflictDoUpdate({
-          target: [findings.vulnerabilityId, findings.assetId, findings.port, findings.protocol],
-          set: {
-            state: m.state,
-            // Keep the earliest date we have ever seen: the SLA clock must not reset.
-            firstSeen: sql`min(${findings.firstSeen}, excluded.firstSeen)`,
-            lastSeen: now,
-            fixedAt: m.fixedAt,
-          },
-        })
-        .run();
-      if (m.state === "fixed") fixed++;
-      else open++;
-    }
-
-    // Open findings missing from a full export no longer exist in Tenable
-    // (asset deleted or aged out), so they are removed rather than left open.
-    const stale = tx
-      .delete(findings)
-      .where(and(inArray(findings.state, ["open", "reopened"]), lt(findings.lastSeen, now)))
-      .run().changes;
-
-    retireUnseenAssets(tx, "tenable", now);
-    return { assets: assetCount, open, fixed, removed: stale };
-  });
+  return applyScan(
+    "tenable",
+    {
+      assets: payload.assets.map(mapTenableAsset).filter((a): a is AssetInput => a !== null),
+      findings: payload.vulns.map((v) => mapTenableVuln(v, now)).filter((f): f is ScannedFinding => f !== null),
+    },
+    now,
+  );
 }
 
 export const tenable: Connector = {
   id: "tenable",
   intervalMinutes: 360,
   hasDemo: true,
+  isEnabled: () => getEnv().vulnScanner === "tenable",
   isConfigured() {
     const env = getEnv();
     return Boolean(env.TENABLE_ACCESS_KEY && env.TENABLE_SECRET_KEY);
@@ -164,13 +103,6 @@ export const tenable: Connector = {
     return applyTenable(payload, now);
   },
   purge() {
-    const db = getDb();
-    db.transaction((tx) => {
-      tx.delete(remediations).run();
-      tx.delete(exceptions).run();
-      tx.delete(findings).run();
-      tx.delete(vulnerabilities).run();
-      clearAssetSource(tx, "tenable");
-    });
+    purgeScanner("tenable");
   },
 };

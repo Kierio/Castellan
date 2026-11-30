@@ -1,14 +1,16 @@
 import "server-only";
 import { and, eq, isNull, lt, or } from "drizzle-orm";
-import { CONNECTOR_META, type ConnectorId } from "@/lib/connectors-meta";
+import { CONNECTOR_META, isScannerId, SCANNER_IDS, type ConnectorId, type ScannerId } from "@/lib/connectors-meta";
 import { audit } from "@/server/audit";
 import { recomputeKevFlags } from "@/server/connectors/kev";
 import { CONNECTORS, getConnector } from "@/server/connectors/registry";
+import { handoverScanner } from "@/server/connectors/scanner";
 import type { Connector, SyncMode } from "@/server/connectors/types";
 import { getDb } from "@/server/db/client";
 import { connectorState, syncRuns } from "@/server/db/schema";
+import { runRemediationAutomation } from "@/server/domain/remediation";
 import { backfillDemoHistory, purgeConnectorMetrics, snapshotToday } from "@/server/metrics";
-import { dispatchAlertNotifications } from "./notify";
+import { dispatchAlertNotifications, dispatchBreachNotifications, notifyConnectorOutcome } from "./notify";
 
 const LEASE_MS = 30 * 60_000;
 
@@ -22,6 +24,7 @@ export function redact(message: string): string {
 }
 
 export function modeOf(connector: Connector): SyncMode | "off" {
+  if (connector.isEnabled && !connector.isEnabled()) return "off";
   if (connector.isConfigured()) return "live";
   return connector.hasDemo ? "demo" : "off";
 }
@@ -31,6 +34,31 @@ export function ensureConnectorStates() {
   const db = getDb();
   for (const c of CONNECTORS) {
     db.insert(connectorState).values({ id: c.id, mode: modeOf(c) }).onConflictDoNothing().run();
+  }
+}
+
+/**
+ * When a live scanner is switched off in favour of another live scanner,
+ * which one takes over, and has it produced a result yet?
+ */
+function liveSuccessor(id: ScannerId): { id: ScannerId; ready: boolean } | null {
+  const other = SCANNER_IDS.find((s) => s !== id) as ScannerId;
+  const connector = getConnector(other);
+  if (!connector || modeOf(connector) !== "live") return null;
+  const state = getDb().select().from(connectorState).where(eq(connectorState.id, other)).get();
+  return { id: other, ready: state?.mode === "live" && state.lastStatus === "ok" && state.lastSuccessAt != null };
+}
+
+/** After anything that changes findings or Jira statuses. Failures here never fail the sync. */
+async function afterVulnerabilityChange(now: Date) {
+  try {
+    const result = await runRemediationAutomation(now);
+    if (result.raised + result.verified + result.attached > 0) {
+      audit("automation", "remediation.automation_run", null, result);
+    }
+    await dispatchBreachNotifications(now);
+  } catch (error) {
+    console.error("remediation automation failed:", error instanceof Error ? error.message : error);
   }
 }
 
@@ -66,12 +94,32 @@ export async function runConnector(id: ConnectorId, actor: string): Promise<RunR
   const next = new Date(now.getTime() + connector.intervalMinutes * 60_000);
 
   if (mode === "off") {
-    if (state?.mode !== "off") {
-      connector.purge?.();
-      purgeConnectorMetrics(id);
+    if (state && state.mode !== "off") {
+      const successor = isScannerId(id) && state.mode === "live" ? liveSuccessor(id) : null;
+      if (successor && !successor.ready) {
+        // Keep the old scanner's findings until the new one has produced its own.
+        db.update(connectorState)
+          .set({ leaseUntil: null, nextRunAt: new Date(now.getTime() + 2 * 60_000) })
+          .where(eq(connectorState.id, id))
+          .run();
+        return {
+          ok: true,
+          message: `${name} findings are being kept until ${CONNECTOR_META[successor.id].name} has completed a sync.`,
+        };
+      }
+      if (successor && isScannerId(id)) {
+        // Live scanner to live scanner: carry remediation items, exceptions
+        // and first-seen dates across, and keep the trend history.
+        handoverScanner(id, successor.id, actor);
+      } else {
+        connector.purge?.();
+        purgeConnectorMetrics(id);
+      }
+      snapshotToday(now);
+      await afterVulnerabilityChange(now);
     }
     db.update(connectorState)
-      .set({ mode: "off", leaseUntil: null, nextRunAt: next, lastStatus: "never", lastError: null })
+      .set({ mode: "off", leaseUntil: null, nextRunAt: next, lastStatus: "never", lastError: null, failNotifiedAt: null })
       .where(eq(connectorState.id, id))
       .run();
     return { ok: true, message: `${name} is switched off.` };
@@ -91,7 +139,8 @@ export async function runConnector(id: ConnectorId, actor: string): Promise<RunR
       audit(actor, "connector.mode_changed", id, { from: state?.mode, to: mode });
     }
     const summary = await connector.sync(mode, { now, cursor: state?.cursor ?? {} });
-    if (id === "tenable") recomputeKevFlags();
+    if (isScannerId(id)) recomputeKevFlags();
+    if (isScannerId(id) || id === "jira") await afterVulnerabilityChange(now);
     snapshotToday(now);
     if (mode === "demo") backfillDemoHistory(id, now);
 
@@ -115,6 +164,7 @@ export async function runConnector(id: ConnectorId, actor: string): Promise<RunR
 
     // Notification failures are logged in the notification table, not here.
     await dispatchAlertNotifications(finished).catch(() => undefined);
+    await notifyConnectorOutcome(id, true, "", finished).catch(() => undefined);
     return { ok: true, message: `${name} synced (${mode === "demo" ? "demo data" : "live"}).` };
   } catch (error) {
     const message = redact(error instanceof Error ? error.message : String(error));
@@ -128,6 +178,7 @@ export async function runConnector(id: ConnectorId, actor: string): Promise<RunR
       .where(eq(connectorState.id, id))
       .run();
     console.error(`sync ${id} failed: ${message}`);
+    await notifyConnectorOutcome(id, false, message, finished).catch(() => undefined);
     return { ok: false, message: `${name} sync failed: ${message}` };
   }
 }

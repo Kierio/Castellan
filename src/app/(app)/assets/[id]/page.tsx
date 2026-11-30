@@ -30,9 +30,9 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   const user = await requireUser();
   const data = await getAsset(Number(id));
   if (!data) notFound();
-  const { asset, findings, alerts, now } = data;
+  const { asset, findings, alerts, scanner, now } = data;
   const sources: [string, string | null, Date | null][] = [
-    ["Tenable", asset.tenableId, asset.tenableSeenAt],
+    [scanner, asset.tenableId ?? asset.qualysId, asset.tenableSeenAt ?? asset.qualysSeenAt],
     ["Defender", asset.defenderId, asset.defenderSeenAt],
     ["Auvik", asset.auvikId, asset.auvikSeenAt],
     ["Azure", asset.azureId, asset.azureSeenAt],
@@ -50,7 +50,9 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
           <Card title="Open vulnerabilities" description={`${findings.length} on this asset`} flush>
             {findings.length === 0 ? (
               <EmptyState title="No open findings">
-                {asset.tenableId ? "Tenable reports nothing open here." : "Tenable does not scan this asset, so nothing is known."}
+                {asset.tenableId || asset.qualysId
+                  ? `${scanner} reports nothing open here.`
+                  : `${scanner} does not cover this asset, so nothing is known.`}
               </EmptyState>
             ) : (
               <Table>

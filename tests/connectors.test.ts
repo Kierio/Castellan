@@ -50,7 +50,7 @@ describe("Tenable mapping", () => {
   it("maps an export row", () => {
     const m = mapTenableVuln(row, NOW)!;
     expect(m.asset).toMatchObject({ externalId: "a-1", hostname: "HL-APP01", ip: "10.20.10.14", type: "server" });
-    expect(m.vulnerability).toMatchObject({ pluginId: "156327", severity: 4, cvss: 10, vpr: 10, cves: ["CVE-2021-44228"], exploitAvailable: true });
+    expect(m.vulnerability).toMatchObject({ externalId: "156327", severity: 4, cvss: 10, vendorScore: 10, cves: ["CVE-2021-44228"], exploitAvailable: true, product: null });
     expect(m).toMatchObject({ port: 8443, protocol: "tcp", state: "reopened", fixedAt: null });
     expect(m.firstSeen.toISOString()).toBe("2026-08-01T00:00:00.000Z");
   });

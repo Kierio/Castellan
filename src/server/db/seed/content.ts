@@ -127,7 +127,7 @@ export const TASK_SEEDS: TaskSeed[] = [
   t("w-vulns", "weekly", "Vulnerabilities", "Review new critical and high vulnerabilities", "Raise remediation items for anything new, starting with KEV-listed issues.", "/vulnerabilities?severity=4"),
   t("w-sla", "weekly", "Vulnerabilities", "Chase SLA breaches", "Follow up every remediation that is past its due date, or record an exception.", "/vulnerabilities?sla=breached"),
   t("w-identity", "weekly", "Identity", "Review risky users and sign-ins", "Investigate and remediate or dismiss each risky user.", "/identity"),
-  t("w-coverage", "weekly", "Assets", "Check agent and scan coverage", "Investigate devices missing from Tenable or Defender, and unknown devices on the network.", "/assets?view=gaps"),
+  t("w-coverage", "weekly", "Assets", "Check agent and scan coverage", "Investigate devices missing from the vulnerability scanner or Defender, and unknown devices on the network.", "/assets?view=gaps"),
   t("w-network", "weekly", "Network", "Review network changes", "Check Auvik for new devices and configuration changes outside change control."),
 
   t("m-privileged", "monthly", "Identity", "Review privileged role holders", "Confirm every admin role assignment is still needed. Remove what is not.", "/identity?view=roles"),

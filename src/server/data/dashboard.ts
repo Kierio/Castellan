@@ -6,6 +6,8 @@ import type { Tone } from "@/components/ui";
 import { requireUser } from "@/server/auth/guard";
 import { getDb } from "@/server/db/client";
 import { connectorState } from "@/server/db/schema";
+import { listDriftingControls } from "@/server/domain/control-evidence";
+import { registerAttention } from "@/server/domain/registers";
 import { computeMetrics } from "@/server/metrics";
 import { getSetting } from "@/server/settings";
 
@@ -17,6 +19,8 @@ type IdentityReading = {
   mfaRegistered: number;
   globalAdmins: number;
   riskLicensed: boolean;
+  staleUsers?: number;
+  appCredsExpiring?: number;
 };
 
 const TREND_KEYS = [
@@ -106,7 +110,8 @@ export async function getDashboard() {
   for (const v of db.all<{ id: number; name: string; n: number }>(
     sql`SELECT v.id AS id, v.name AS name, count(*) AS n FROM finding f JOIN vulnerability v ON v.id = f.vulnerabilityId
         WHERE f.state != 'fixed' AND v.kev = 1
-          AND NOT EXISTS (SELECT 1 FROM remediation r WHERE r.vulnerabilityId = v.id AND r.status IN ('open', 'in_progress'))
+          AND NOT EXISTS (SELECT 1 FROM remediation_vuln rv JOIN remediation r ON r.id = rv.remediationId
+                          WHERE rv.vulnerabilityId = v.id AND r.status IN ('open', 'in_progress', 'awaiting_scan'))
         GROUP BY v.id ORDER BY v.severity DESC, n DESC LIMIT 3`,
   )) {
     attention.push({
@@ -122,6 +127,18 @@ export async function getDashboard() {
       title: `${metrics["vuln.sla_breached"]} findings are past their remediation SLA`,
       detail: "Chase the owner, or record an exception with an expiry date.",
       href: "/vulnerabilities?sla=breached",
+    });
+  }
+  const unconfirmed =
+    db.get<{ n: number }>(
+      sql`SELECT count(*) AS n FROM remediation WHERE status = 'awaiting_scan' AND coalesce(jiraDoneAt, createdAt) < ${t - 2 * DAY_MS}`,
+    )?.n ?? 0;
+  if (unconfirmed > 0) {
+    attention.push({
+      tone: "serious",
+      title: `${unconfirmed} fix${unconfirmed === 1 ? "" : "es"} reported as done but not confirmed by a scan`,
+      detail: "Closed in Jira or marked applied over two days ago, and the scanner still sees the problem.",
+      href: "/vulnerabilities/remediation",
     });
   }
   const expiring =
@@ -157,6 +174,53 @@ export async function getDashboard() {
     });
   }
 
+  const identityReading = getSetting<IdentityReading | null>("reading.identity", null);
+  if ((identityReading?.appCredsExpiring ?? 0) > 0) {
+    const n = identityReading?.appCredsExpiring ?? 0;
+    attention.push({
+      tone: "warning",
+      title: `${n} app secret${n === 1 ? "" : "s"} or certificate${n === 1 ? "" : "s"} in Entra expire${n === 1 ? "s" : ""} soon or ${n === 1 ? "has" : "have"} expired`,
+      detail: "Whatever uses them stops working when they lapse. Rotate them with the app's owner.",
+      href: "/identity",
+    });
+  }
+  const registers = registerAttention(db, now);
+  for (const item of registers.expired.slice(0, 3)) {
+    attention.push({
+      tone: "critical",
+      title: `${item.name} has expired`,
+      detail: `Tracked ${item.kind}. Renew it or remove it from the register.`,
+      href: "/registers?view=expiry",
+    });
+  }
+  if (registers.expiringSoon.length > 0) {
+    const n = registers.expiringSoon.length;
+    attention.push({
+      tone: "warning",
+      title: `${n} tracked certificate${n === 1 ? "" : "s"}, domain${n === 1 ? "" : "s"} or licence${n === 1 ? "" : "s"} expire${n === 1 ? "s" : ""} within 30 days`,
+      detail: registers.expiringSoon.slice(0, 3).map((i) => i.name).join(", "),
+      href: "/registers?view=expiry",
+    });
+  }
+  const reviewsDue = registers.suppliersOverdue + registers.policiesOverdue;
+  if (reviewsDue > 0) {
+    attention.push({
+      tone: "warning",
+      title: `${reviewsDue} supplier or policy review${reviewsDue === 1 ? " is" : "s are"} overdue`,
+      detail: `${registers.suppliersOverdue} supplier${registers.suppliersOverdue === 1 ? "" : "s"}, ${registers.policiesOverdue} polic${registers.policiesOverdue === 1 ? "y" : "ies"}.`,
+      href: registers.suppliersOverdue > 0 ? "/registers" : "/registers?view=policies",
+    });
+  }
+  const drifting = listDriftingControls(now);
+  if (drifting.length > 0) {
+    attention.push({
+      tone: "warning",
+      title: `${drifting.length} control${drifting.length === 1 ? " is" : "s are"} marked in place but the live figure disagrees`,
+      detail: "The measure linked to each one is not being met. Fix the gap or correct the status.",
+      href: "/compliance",
+    });
+  }
+
   const dueToday =
     db.get<{ n: number }>(
       sql`SELECT count(*) AS n FROM task_instance WHERE completedAt IS NULL AND dueAt >= ${t} AND dueAt < ${t + DAY_MS}`,
@@ -182,7 +246,7 @@ export async function getDashboard() {
     highAlerts,
     scoreM365: getSetting<Reading | null>("reading.score.m365", null),
     scoreAzure: getSetting<Reading | null>("reading.score.azure", null),
-    identity: getSetting<IdentityReading | null>("reading.identity", null),
+    identity: identityReading,
     connectors: states,
   };
 }

@@ -8,6 +8,8 @@ import {
   ClipboardCheck,
   FileText,
   LayoutDashboard,
+  Library,
+  LifeBuoy,
   ListChecks,
   Scale,
   Server,
@@ -24,7 +26,13 @@ export type NavCounts = { alerts: number; breached: number; tasks: number; incid
 type Item = { href: string; label: string; icon: LucideIcon; count?: keyof NavCounts };
 
 const GROUPS: { label: string; items: Item[] }[] = [
-  { label: "Overview", items: [{ href: "/", label: "Dashboard", icon: LayoutDashboard }] },
+  {
+    label: "Overview",
+    items: [
+      { href: "/", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/cover", label: "Cover", icon: LifeBuoy },
+    ],
+  },
   {
     label: "Operate",
     items: [
@@ -41,6 +49,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
       { href: "/risks", label: "Risks", icon: Scale },
       { href: "/tasks", label: "Tasks", icon: ListChecks, count: "tasks" },
       { href: "/compliance", label: "Compliance", icon: ClipboardCheck },
+      { href: "/registers", label: "Registers", icon: Library },
       { href: "/reports", label: "Reports", icon: FileText },
     ],
   },

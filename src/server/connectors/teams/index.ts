@@ -1,4 +1,5 @@
 import "server-only";
+import { coverActive, getCover, type CoverSettings } from "@/server/cover";
 import { getDb } from "@/server/db/client";
 import { notifications } from "@/server/db/schema";
 import { getEnv } from "@/server/env";
@@ -53,28 +54,46 @@ function allowHosts() {
   return extra ? [...KNOWN_HOSTS, extra] : KNOWN_HOSTS;
 }
 
-async function post(message: TeamsMessage) {
-  const env = getEnv();
-  await httpJson(env.TEAMS_WEBHOOK_URL as string, {
+async function post(message: TeamsMessage, webhookUrl: string) {
+  await httpJson(webhookUrl, {
     label: LABEL,
     allowHosts: allowHosts(),
     method: "POST",
-    body: buildCard(message, env.APP_BASE_URL),
+    body: buildCard(message, getEnv().APP_BASE_URL),
     retries: 1,
   });
 }
 
+/** While cover mode is on, address the message to the deputy and point them at the cover page. */
+export function forCover(message: TeamsMessage, cover: CoverSettings, now: Date): TeamsMessage {
+  if (!coverActive(cover, now)) return message;
+  return {
+    ...message,
+    title: `For ${cover.deputy} (covering): ${message.title}`,
+    facts: [...(message.facts ?? []), ["What to do", "Open SecAnalyst and choose Cover for the steps and who to call."]],
+  };
+}
+
 /**
  * Send a notification and record it. With no webhook configured the message
- * is only logged, so you can see what would have been posted.
+ * is only logged, so you can see what would have been posted. In cover mode
+ * it also goes to the cover webhook, if one is set.
  */
-export async function notify(message: TeamsMessage): Promise<boolean> {
-  const configured = Boolean(getEnv().TEAMS_WEBHOOK_URL);
+export async function notify(input: TeamsMessage): Promise<boolean> {
+  const env = getEnv();
+  const now = new Date();
+  const cover = getCover();
+  const message = forCover(input, cover, now);
+  const targets = [
+    env.TEAMS_WEBHOOK_URL,
+    coverActive(cover, now) ? env.TEAMS_COVER_WEBHOOK_URL : undefined,
+  ].filter((url): url is string => Boolean(url));
+
   let delivered = false;
-  let error: string | null = configured ? null : "Teams is not connected; logged only.";
-  if (configured) {
+  let error: string | null = targets.length > 0 ? null : "Teams is not connected; logged only.";
+  for (const url of targets) {
     try {
-      await post(message);
+      await post(message, url);
       delivered = true;
     } catch (e) {
       error = e instanceof Error ? e.message : "Delivery failed.";
@@ -85,7 +104,7 @@ export async function notify(message: TeamsMessage): Promise<boolean> {
     .values({
       at: new Date(),
       kind: message.kind,
-      title: message.title,
+      title: message.title.slice(0, 300),
       body: [message.text, ...(message.facts ?? []).map(([k, v]) => `${k}: ${v}`)].join("\n"),
       url: message.path ?? null,
       delivered,
@@ -101,11 +120,15 @@ export const teams: Connector = {
   hasDemo: true,
   isConfigured: () => Boolean(getEnv().TEAMS_WEBHOOK_URL),
   async test() {
-    await post({
+    const env = getEnv();
+    const message = {
       kind: "test",
       title: "SecAnalyst test message",
       text: "If you can read this, Teams notifications are working.",
-    });
-    return "Test message posted to the channel.";
+    };
+    await post(message, env.TEAMS_WEBHOOK_URL as string);
+    if (!env.TEAMS_COVER_WEBHOOK_URL) return "Test message posted to the channel.";
+    await post({ ...message, text: "If you can read this, cover-mode notifications will reach you." }, env.TEAMS_COVER_WEBHOOK_URL);
+    return "Test message posted to the channel and to the cover webhook.";
   },
 };

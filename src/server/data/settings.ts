@@ -1,14 +1,17 @@
 import "server-only";
-import { sql } from "drizzle-orm";
+import { asc, sql } from "drizzle-orm";
 import { CONNECTOR_IDS, CONNECTOR_META } from "@/lib/connectors-meta";
 import { requireAdmin } from "@/server/auth/guard";
 import { getConnector } from "@/server/connectors/registry";
 import { getDb } from "@/server/db/client";
-import { auditLog, connectorState, notifications, syncRuns } from "@/server/db/schema";
+import { isJiraConfigured } from "@/server/connectors/jira";
+import { coverActive, getCover } from "@/server/cover";
+import { auditLog, connectorState, notifications, ownerRules, syncRuns } from "@/server/db/schema";
+import { getAutoPolicy, previewAuto } from "@/server/domain/remediation";
 import { getEnv } from "@/server/env";
 import { getSlaPolicy } from "@/server/metrics";
 import { getNotifyPrefs } from "@/server/sync/notify";
-import { ensureConnectorStates } from "@/server/sync/runner";
+import { ensureConnectorStates, modeOf } from "@/server/sync/runner";
 
 export async function getConnectorSettings() {
   await requireAdmin("settings");
@@ -22,6 +25,8 @@ export async function getConnectorSettings() {
         id,
         ...CONNECTOR_META[id],
         configured: connector?.isConfigured() ?? false,
+        /** off: deliberately not in use (for example the scanner that was not chosen). */
+        mode: connector ? modeOf(connector) : ("off" as const),
         canSync: Boolean(connector?.sync) && (connector?.intervalMinutes ?? 0) > 0,
         intervalMinutes: connector?.intervalMinutes ?? 0,
         state: states.get(id) ?? null,
@@ -30,6 +35,19 @@ export async function getConnectorSettings() {
     runs: db.select().from(syncRuns).orderBy(sql`${syncRuns.id} DESC`).limit(20).all(),
     authMode: getEnv().authMode,
     baseUrl: getEnv().APP_BASE_URL,
+    scanner: getEnv().vulnScanner,
+  };
+}
+
+export async function getAutomationSettings() {
+  await requireAdmin("settings");
+  const policy = getAutoPolicy();
+  return {
+    policy,
+    // What the rules as saved would raise if run now, whether or not they are switched on.
+    preview: previewAuto(policy),
+    rules: getDb().select().from(ownerRules).orderBy(asc(ownerRules.sort), asc(ownerRules.id)).all(),
+    jiraLive: isJiraConfigured(),
   };
 }
 
@@ -38,6 +56,9 @@ export async function getPolicySettings() {
   return {
     sla: getSlaPolicy(),
     notify: getNotifyPrefs(),
+    cover: getCover(),
+    coverActive: coverActive(getCover(), new Date()),
+    coverWebhook: Boolean(getEnv().TEAMS_COVER_WEBHOOK_URL),
     notifications: getDb().select().from(notifications).orderBy(sql`${notifications.id} DESC`).limit(25).all(),
   };
 }

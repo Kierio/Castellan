@@ -228,3 +228,95 @@ export function demoHosts(): DemoHost[] {
 export function daysAgo(now: Date, days: number): string {
   return new Date(now.getTime() - days * 86_400_000).toISOString();
 }
+
+// ── Identity hygiene samples ───────────────────────────────────────────
+// Used by the inactive-account, guest and app-credential checks. Offsets are
+// in days so the same picture appears whenever the demo sync runs.
+
+/**
+ * Members who have stopped signing in, by index into demoUsers().
+ * `daysInactive: null` means the account has never been used.
+ */
+export const DEMO_STALE_USERS: { index: number; daysInactive: number | null; createdDaysAgo: number }[] = [
+  { index: 5, daysInactive: 132, createdDaysAgo: 900 }, // holds Helpdesk Administrator
+  { index: 29, daysInactive: 97, createdDaysAgo: 640 },
+  { index: 47, daysInactive: 214, createdDaysAgo: 1210 },
+  { index: 68, daysInactive: 151, createdDaysAgo: 480 },
+  { index: 83, daysInactive: null, createdDaysAgo: 64 },
+];
+
+/** A leaver whose account was disabled properly, so it must not be reported. */
+export const DEMO_DISABLED_USER_INDEX = 91;
+
+export type DemoGuest = {
+  id: string;
+  displayName: string;
+  mail: string;
+  upn: string;
+  daysInactive: number | null;
+  createdDaysAgo: number;
+  state: "Accepted" | "PendingAcceptance";
+};
+
+export function demoGuests(): DemoGuest[] {
+  const guest = (
+    n: number,
+    displayName: string,
+    mail: string,
+    daysInactive: number | null,
+    createdDaysAgo: number,
+    state: DemoGuest["state"] = "Accepted",
+  ): DemoGuest => ({
+    id: `00000000-0000-4000-9000-${pad(n, 12)}`,
+    displayName,
+    mail,
+    upn: `${mail.replace("@", "_")}#EXT#@${DEMO_TENANT}.onmicrosoft.com`,
+    daysInactive,
+    createdDaysAgo,
+    state,
+  });
+  return [
+    guest(1, "Priya Nair (Northgate Audit)", "priya.nair@northgate-audit.example", 3, 210),
+    guest(2, "Tom Hale (Kestrel IT Support)", "tom.hale@kestrel-it.example", 21, 540),
+    guest(3, "Marta Lopes (Brightwater Design)", "marta.lopes@brightwater.example", 143, 400),
+    guest(4, "Owen Price (Fenwick Legal)", "owen.price@fenwick-legal.example", null, 200, "PendingAcceptance"),
+  ];
+}
+
+export type DemoAppCredential = {
+  keyId: string;
+  kind: "secret" | "certificate";
+  name: string;
+  /** First characters of a secret, as Graph reports them. Never the secret itself. */
+  hint?: string;
+  /** Days until expiry; negative when already expired. */
+  expiresInDays: number;
+};
+
+export type DemoApp = { id: string; appId: string; displayName: string; credentials: DemoAppCredential[] };
+
+export function demoApps(): DemoApp[] {
+  const app = (n: number, appId: string, displayName: string, credentials: Omit<DemoAppCredential, "keyId">[]): DemoApp => ({
+    id: `00000000-0000-4000-a000-${pad(n, 12)}`,
+    appId,
+    displayName,
+    credentials: credentials.map((c, i) => ({ ...c, keyId: `00000000-0000-4000-b000-${pad(n * 10 + i, 12)}` })),
+  });
+  return [
+    app(1, "8f2c1d3e-0000-4000-8000-000000000042", "HR Sync Service", [
+      { kind: "secret", name: "hr-sync-2025", hint: "x7Q", expiresInDays: -12 },
+      // Long gone: outside the one-year window, so it is not reported.
+      { kind: "secret", name: "hr-sync-2023", hint: "pL2", expiresInDays: -520 },
+    ]),
+    app(2, "8f2c1d3e-0000-4000-8000-000000000043", "Intranet SSO", [
+      { kind: "certificate", name: "CN=intranet-sso", expiresInDays: 6 },
+    ]),
+    app(3, "8f2c1d3e-0000-4000-8000-000000000044", "Backup Reporting", [
+      { kind: "secret", name: "reporting-reader", hint: "Zk9", expiresInDays: 21 },
+    ]),
+    // Healthy: nothing due for most of a year.
+    app(4, "8f2c1d3e-0000-4000-8000-000000000045", "Print Portal", [
+      { kind: "secret", name: "print-portal", hint: "aB4", expiresInDays: 300 },
+    ]),
+  ];
+}

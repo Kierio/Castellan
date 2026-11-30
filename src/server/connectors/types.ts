@@ -17,6 +17,12 @@ export interface Connector {
   intervalMinutes: number;
   /** Whether it can run on built-in sample data while unconfigured. */
   hasDemo: boolean;
+  /**
+   * False when the connector is deliberately not in use (for example the
+   * vulnerability scanner that was not chosen). It then neither syncs nor
+   * shows demo data. Omitted means always enabled.
+   */
+  isEnabled?(): boolean;
   /** True when the credentials it needs are present in the environment. */
   isConfigured(): boolean;
   /** Make one cheap live call. Resolves to a short message, rejects on failure. */

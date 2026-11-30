@@ -1,5 +1,7 @@
 import { severityFromWord, toSeverity } from "@/lib/severity";
+import { resolveProduct } from "@/server/domain/product";
 import { guessAssetType, type AssetInput } from "../assets";
+import type { ScannedFinding } from "../scanner";
 
 // Shapes follow the Tenable Vulnerability Management export API. Only the
 // fields this app reads are typed; everything is optional because the export
@@ -33,6 +35,7 @@ export type TenableVuln = {
     synopsis?: string;
     solution?: string;
     cve?: string[];
+    cpe?: string[];
     cvss3_base_score?: number;
     cvss_base_score?: number;
     vpr?: { score?: number };
@@ -69,28 +72,6 @@ export function mapTenableAsset(a: TenableAsset): AssetInput | null {
   };
 }
 
-export type MappedFinding = {
-  asset: AssetInput;
-  vulnerability: {
-    pluginId: string;
-    name: string;
-    severity: number;
-    cvss: number | null;
-    vpr: number | null;
-    cves: string[];
-    family: string | null;
-    synopsis: string | null;
-    solution: string | null;
-    exploitAvailable: boolean;
-  };
-  port: number;
-  protocol: string;
-  state: "open" | "reopened" | "fixed";
-  firstSeen: Date;
-  lastSeen: Date;
-  fixedAt: Date | null;
-};
-
 const parseDate = (v: string | undefined): Date | null => {
   if (!v) return null;
   const d = new Date(v);
@@ -98,7 +79,7 @@ const parseDate = (v: string | undefined): Date | null => {
 };
 
 /** Returns null for rows the app cannot use (no asset, no plugin, or informational). */
-export function mapTenableVuln(v: TenableVuln, now: Date): MappedFinding | null {
+export function mapTenableVuln(v: TenableVuln, now: Date): ScannedFinding | null {
   const asset = v.asset ? mapTenableAsset(v.asset) : null;
   const pluginId = v.plugin?.id;
   if (!asset || pluginId == null) return null;
@@ -110,20 +91,22 @@ export function mapTenableVuln(v: TenableVuln, now: Date): MappedFinding | null 
   const stateWord = (v.state ?? "OPEN").toUpperCase();
   const state = stateWord === "FIXED" ? "fixed" : stateWord === "REOPENED" ? "reopened" : "open";
   const firstSeen = parseDate(v.first_found) ?? now;
+  const name = v.plugin?.name ?? `Plugin ${pluginId}`;
 
   return {
     asset,
     vulnerability: {
-      pluginId: String(pluginId),
-      name: v.plugin?.name ?? `Plugin ${pluginId}`,
+      externalId: String(pluginId),
+      name,
       severity,
       cvss: v.plugin?.cvss3_base_score ?? v.plugin?.cvss_base_score ?? null,
-      vpr: v.plugin?.vpr?.score ?? null,
+      vendorScore: v.plugin?.vpr?.score ?? null,
       cves: (v.plugin?.cve ?? []).map((c) => c.toUpperCase()),
       family: v.plugin?.family ?? null,
       synopsis: v.plugin?.synopsis ?? null,
       solution: v.plugin?.solution ?? null,
       exploitAvailable: Boolean(v.plugin?.exploit_available),
+      product: resolveProduct(name, v.plugin?.cpe ?? []),
     },
     port: v.port?.port ?? 0,
     protocol: (v.port?.protocol ?? "tcp").toLowerCase(),

@@ -15,15 +15,10 @@ import {
   inputClass,
   textareaClass,
 } from "@/components/ui";
-import { JiraRef, KevBadge, SlaBadge } from "@/components/vuln-bits";
+import { JiraRef, KevBadge, RemediationStatus, SlaBadge } from "@/components/vuln-bits";
+import { SCANNER_ID_LABEL, SCANNER_SCORE_LABEL, SOURCE_LABEL } from "@/lib/connectors-meta";
 import { dateInputValue, DAY_MS, formatDate, titleCase } from "@/lib/format";
-import {
-  createException,
-  createRemediation,
-  raiseJiraForRemediation,
-  revokeException,
-  updateRemediation,
-} from "@/server/actions/vulns";
+import { createException, createRemediation, revokeException } from "@/server/actions/vulns";
 import { requireUser } from "@/server/auth/guard";
 import { getVulnerability } from "@/server/data/vulns";
 
@@ -34,9 +29,9 @@ export default async function VulnerabilityPage({ params }: { params: Promise<{ 
   const user = await requireUser();
   const data = await getVulnerability(Number(id));
   if (!data) notFound();
-  const { vuln, findings, open, remediations, exceptions, kev, earliestDue, jiraLive, now } = data;
+  const { vuln, findings, open, remediations, exceptions, kev, siblings, suggestedOwner, earliestDue, jiraLive, now } = data;
   const canEdit = user.role === "Admin";
-  const active = remediations.find((r) => r.status === "open" || r.status === "in_progress");
+  const active = remediations.find((r) => ["open", "in_progress", "awaiting_scan"].includes(r.status));
   const fixed = findings.filter((f) => f.state === "fixed");
   const breached = open.filter((f) => !f.excepted && f.due != null && f.due < now).length;
 
@@ -137,9 +132,30 @@ export default async function VulnerabilityPage({ params }: { params: Promise<{ 
             <DefinitionList
               items={[
                 ["CVSS", vuln.cvss != null ? vuln.cvss.toFixed(1) : "–"],
-                ["Tenable VPR", vuln.vpr != null ? vuln.vpr.toFixed(1) : "–"],
+                [
+                  `${SOURCE_LABEL[vuln.source]} ${SCANNER_SCORE_LABEL[vuln.source]}`,
+                  vuln.vendorScore != null
+                    ? vuln.source === "tenable"
+                      ? vuln.vendorScore.toFixed(1)
+                      : `${Math.round(vuln.vendorScore)} of 100`
+                    : "–",
+                ],
                 ["CVEs", vuln.cves.length ? vuln.cves.join(", ") : "None listed"],
-                ["Plugin", `${vuln.pluginId}${vuln.family ? ` · ${vuln.family}` : ""}`],
+                [SCANNER_ID_LABEL[vuln.source], `${vuln.externalId}${vuln.family ? ` · ${vuln.family}` : ""}`],
+                ...(vuln.product
+                  ? ([
+                      [
+                        "Fixed by",
+                        <Link
+                          key="fix"
+                          href={`/vulnerabilities?fix=${encodeURIComponent(vuln.product.toLowerCase())}`}
+                          className="text-accent-ink hover:underline"
+                        >
+                          Updating {vuln.product}
+                        </Link>,
+                      ],
+                    ] as [string, React.ReactNode][])
+                  : []),
                 ["Next due", earliestDue ? formatDate(earliestDue) : "–"],
               ]}
             />
@@ -148,58 +164,23 @@ export default async function VulnerabilityPage({ params }: { params: Promise<{ 
           <div id="remediation" className="scroll-mt-4">
             <Card
               title="Remediation"
-              description="One item covers every affected asset, so the fixer gets one ticket."
+              description="One item covers every affected asset, and can cover every vulnerability the same update fixes."
             >
               {remediations.length > 0 && (
                 <ul className="mb-4 space-y-3">
                   {remediations.map((r) => (
                     <li key={r.id} className="rounded-md border border-line p-3 text-sm">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-medium">{r.ref}</span>
-                        <Badge tone={r.status === "done" ? "good" : r.status === "cancelled" ? "neutral" : "accent"}>
-                          {titleCase(r.status)}
-                        </Badge>
+                        <Link href={`/vulnerabilities/remediation/${r.id}`} className="font-medium hover:underline">
+                          {r.ref}
+                        </Link>
+                        <RemediationStatus status={r.status} />
                       </div>
+                      {r.title !== vuln.name && <p className="mt-1">{r.title}</p>}
                       <p className="mt-1 text-xs text-ink-2">
                         {r.owner} · due {formatDate(r.dueAt)} ·{" "}
                         <JiraRef jiraKey={r.jiraKey} url={r.jiraUrl} status={r.jiraStatus} />
                       </p>
-                      {canEdit && (
-                        <details className="mt-2">
-                          <summary className="cursor-pointer text-xs text-accent-ink hover:underline">Edit</summary>
-                          <ActionForm action={updateRemediation} className="mt-2 space-y-2">
-                            <input type="hidden" name="id" value={r.id} />
-                            <div className="grid grid-cols-2 gap-2">
-                              <Field label="Status">
-                                <select name="status" defaultValue={r.status} className={inputClass}>
-                                  <option value="open">Open</option>
-                                  <option value="in_progress">In progress</option>
-                                  <option value="done">Done</option>
-                                  <option value="cancelled">Cancelled</option>
-                                </select>
-                              </Field>
-                              <Field label="Due">
-                                <input type="date" name="dueAt" defaultValue={dateInputValue(r.dueAt)} className={inputClass} />
-                              </Field>
-                            </div>
-                            <Field label="Owner">
-                              <input name="owner" required defaultValue={r.owner} className={inputClass} />
-                            </Field>
-                            <Field label="Notes">
-                              <textarea name="notes" rows={2} defaultValue={r.notes ?? ""} className={textareaClass} />
-                            </Field>
-                            <SubmitButton size="sm">Save</SubmitButton>
-                          </ActionForm>
-                          {!r.jiraKey && (
-                            <ActionForm action={raiseJiraForRemediation} className="mt-2">
-                              <input type="hidden" name="id" value={r.id} />
-                              <SubmitButton variant="secondary" size="sm">
-                                Raise Jira issue
-                              </SubmitButton>
-                            </ActionForm>
-                          )}
-                        </details>
-                      )}
                     </li>
                   ))}
                 </ul>
@@ -208,8 +189,41 @@ export default async function VulnerabilityPage({ params }: { params: Promise<{ 
               {canEdit && !active && open.length > 0 && (
                 <ActionForm action={createRemediation} className="space-y-3">
                   <input type="hidden" name="vulnerabilityId" value={vuln.id} />
-                  <Field label="Owner" hint="The person or team who will apply the fix.">
-                    <input name="owner" required maxLength={120} className={inputClass} placeholder="e.g. IT Infrastructure" />
+                  {vuln.product && (
+                    <fieldset className="space-y-1.5 text-sm">
+                      <legend className="mb-1 text-xs font-medium text-ink-2">What should it cover?</legend>
+                      <label className="flex items-start gap-2">
+                        <input type="radio" name="scope" value="product" defaultChecked className="mt-1" />
+                        <span>
+                          Everything fixed by updating {vuln.product}
+                          <span className="block text-xs text-ink-2">
+                            {siblings > 0
+                              ? `This and ${siblings} other open vulnerabilit${siblings === 1 ? "y" : "ies"}; new ones join automatically.`
+                              : "Only this one today; new ones for the product join automatically."}
+                          </span>
+                        </span>
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input type="radio" name="scope" value="one" /> Only this vulnerability
+                      </label>
+                    </fieldset>
+                  )}
+                  <Field
+                    label="Owner"
+                    hint={
+                      suggestedOwner.rule
+                        ? "Suggested by an owner rule in Settings. Change it if this one is different."
+                        : "The person or team who will apply the fix. Add owner rules in Settings to fill this in."
+                    }
+                  >
+                    <input
+                      name="owner"
+                      required
+                      maxLength={120}
+                      defaultValue={suggestedOwner.rule ? suggestedOwner.owner : ""}
+                      className={inputClass}
+                      placeholder="e.g. IT Infrastructure"
+                    />
                   </Field>
                   <Field label="Due" hint="Leave as is to use the SLA date.">
                     <input type="date" name="dueAt" defaultValue={dateInputValue(earliestDue)} className={inputClass} />

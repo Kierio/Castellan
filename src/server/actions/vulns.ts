@@ -1,116 +1,107 @@
 "use server";
 
-import { and, eq, ne, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { DAY_MS, formatDate } from "@/lib/format";
-import { SEVERITY_LABEL, toSeverity } from "@/lib/severity";
 import { audit } from "@/server/audit";
-import { createIssue } from "@/server/connectors/jira";
 import { getDb } from "@/server/db/client";
 import { exceptions, remediations, risks, vulnerabilities } from "@/server/db/schema";
-import { slaDueAt } from "@/server/domain/sla";
-import { getEnv } from "@/server/env";
-import { getSlaPolicy } from "@/server/metrics";
+import { fixKeyOf } from "@/server/domain/product";
+import {
+  ACTIVE_SQL,
+  createItem,
+  earliestDue,
+  raiseIssue,
+  resolveOwner,
+  runRemediationAutomation,
+  unassignedVulns,
+} from "@/server/domain/remediation";
 import { adminAction, f, UserError } from "./safe";
 
-type Vuln = typeof vulnerabilities.$inferSelect;
+const linkedVulnIds = (remediationId: number) =>
+  getDb()
+    .all<{ id: number }>(sql`SELECT vulnerabilityId AS id FROM remediation_vuln WHERE remediationId = ${remediationId}`)
+    .map((r) => r.id);
 
-function openFindings(vulnerabilityId: number) {
-  return getDb().all<{ hostname: string; ip: string | null; firstSeen: number }>(
-    sql`SELECT a.hostname AS hostname, a.ip AS ip, f.firstSeen AS firstSeen FROM finding f JOIN asset a ON a.id = f.assetId
-        WHERE f.vulnerabilityId = ${vulnerabilityId} AND f.state != 'fixed' ORDER BY a.hostname`,
-  );
-}
+const openFindingCount = (ids: number[]) =>
+  getDb().get<{ n: number }>(
+    sql`SELECT count(*) AS n FROM finding WHERE state != 'fixed' AND vulnerabilityId IN (${sql.join(ids.length ? ids.map((id) => sql`${id}`) : [sql`-1`], sql`, `)})`,
+  )?.n ?? 0;
 
-/** Text of the Jira issue: what it is, what to do, and which machines. */
-function issueDescription(vuln: Vuln, hosts: ReturnType<typeof openFindings>, dueAt: Date | null, id: number) {
-  const lines = [
-    `Vulnerability: ${vuln.name}`,
-    `Severity: ${SEVERITY_LABEL[toSeverity(vuln.severity)]}${vuln.cvss != null ? ` (CVSS ${vuln.cvss})` : ""}${vuln.vpr != null ? `, VPR ${vuln.vpr}` : ""}`,
-  ];
-  if (vuln.cves.length) lines.push(`CVEs: ${vuln.cves.join(", ")}`);
-  if (vuln.kev) lines.push("Known to be exploited in the wild (CISA KEV).");
-  if (dueAt) lines.push(`Remediation due: ${formatDate(dueAt)}`);
-  if (vuln.solution) lines.push("", "What to do:", vuln.solution);
-  lines.push("", `Affected assets (${hosts.length}):`);
-  for (const h of hosts.slice(0, 50)) lines.push(`- ${h.hostname}${h.ip ? ` (${h.ip})` : ""}`);
-  if (hosts.length > 50) lines.push(`… and ${hosts.length - 50} more. See the link below for the full list.`);
-  lines.push("", `Raised from SecAnalyst: ${getEnv().APP_BASE_URL.replace(/\/$/, "")}/vulnerabilities/${id}`);
-  return lines.join("\n");
-}
-
-async function raiseJira(vuln: Vuln, dueAt: Date | null) {
-  const hosts = openFindings(vuln.id);
-  return createIssue({
-    summary: `[Security] ${vuln.name}`,
-    description: issueDescription(vuln, hosts, dueAt, vuln.id),
-    labels: ["security", "vulnerability", ...(vuln.kev ? ["kev"] : [])],
-    dueDate: dueAt,
-  });
-}
-
+/**
+ * Raise a remediation item: for one vulnerability, or for every open
+ * vulnerability the same product update clears. A vulnerability belongs to
+ * at most one live item, so the fixer never gets two tickets for one fix.
+ */
 export const createRemediation = adminAction(
   "remediation.create",
   z.object({
-    vulnerabilityId: f.id,
-    owner: f.text(120),
+    vulnerabilityId: z.string().optional(),
+    fixKey: f.optionalText(200),
+    scope: z.enum(["one", "product"]).optional(),
+    owner: f.optionalText(120),
     dueAt: f.optionalDate,
     notes: f.optionalText(2000),
     jira: z.string().optional(),
   }),
   async (input, user) => {
     const db = getDb();
-    const vuln = db.select().from(vulnerabilities).where(eq(vulnerabilities.id, input.vulnerabilityId)).get();
-    if (!vuln) throw new UserError("That vulnerability no longer exists.");
-    // One remediation item per vulnerability at a time, never one per host.
-    const active = db
-      .select({ ref: remediations.ref })
-      .from(remediations)
-      .where(and(eq(remediations.vulnerabilityId, vuln.id), sql`${remediations.status} IN ('open', 'in_progress')`))
-      .get();
-    if (active) throw new UserError(`${active.ref} is already open for this vulnerability.`);
+    let ids: number[];
+    let title: string;
+    let fixKey: string | null = null;
 
-    const hosts = openFindings(vuln.id);
-    if (hosts.length === 0) throw new UserError("There are no open findings left to remediate.");
-    const earliest = Math.min(...hosts.map((h) => h.firstSeen));
-    const dueAt = input.dueAt ?? slaDueAt(new Date(earliest), vuln.severity, vuln.kev, getSlaPolicy());
-
-    const next = (db.get<{ n: number }>(sql`SELECT coalesce(max(id), 0) AS n FROM remediation`)?.n ?? 0) + 1;
-    const ref = `REM-${String(next).padStart(4, "0")}`;
-    const row = db
-      .insert(remediations)
-      .values({
-        ref,
-        vulnerabilityId: vuln.id,
-        title: vuln.name,
-        owner: input.owner,
-        dueAt,
-        notes: input.notes,
-        createdAt: new Date(),
-        createdBy: user.name,
-      })
-      .returning({ id: remediations.id })
-      .get();
-    audit(user.email, "remediation.created", ref, { vulnerability: vuln.name, hosts: hosts.length });
-
-    if (input.jira !== "on") return { message: `${ref} created.` };
-    try {
-      const issue = await raiseJira(vuln, dueAt);
-      db.update(remediations)
-        .set({ jiraKey: issue.key, jiraUrl: issue.url, jiraStatus: "To Do", jiraStatusCategory: "new", jiraSyncedAt: new Date() })
-        .where(eq(remediations.id, row.id))
-        .run();
-      audit(user.email, "jira.issue_created", issue.key, { remediation: ref, demo: issue.demo });
-      return {
-        message: issue.demo
-          ? `${ref} created with placeholder issue ${issue.key} (Jira is not connected).`
-          : `${ref} created and Jira issue ${issue.key} raised.`,
-      };
-    } catch (error) {
-      // The remediation item stands; the Jira issue can be raised again from its row.
-      const reason = error instanceof Error ? error.message : "unknown error";
-      return { message: `${ref} created, but the Jira issue failed: ${reason}` };
+    if (input.fixKey) {
+      const members = unassignedVulns(input.fixKey);
+      if (members.length === 0) {
+        throw new UserError("Every open vulnerability for this product already has a remediation item.");
+      }
+      ids = members.map((m) => m.id);
+      fixKey = input.fixKey;
+      title = `Update ${members[0].product}`;
+    } else {
+      const id = Number(input.vulnerabilityId);
+      const vuln = Number.isInteger(id) ? db.select().from(vulnerabilities).where(eq(vulnerabilities.id, id)).get() : undefined;
+      if (!vuln) throw new UserError("That vulnerability no longer exists.");
+      const active = db.get<{ ref: string }>(
+        sql`SELECT r.ref AS ref FROM remediation r JOIN remediation_vuln rv ON rv.remediationId = r.id
+            WHERE rv.vulnerabilityId = ${vuln.id} AND r.status IN ${ACTIVE_SQL} LIMIT 1`,
+      );
+      if (active) throw new UserError(`${active.ref} is already open for this vulnerability.`);
+      if (input.scope === "product" && vuln.product) {
+        fixKey = fixKeyOf(vuln.product);
+        ids = unassignedVulns(fixKey).map((m) => m.id);
+        if (!ids.includes(vuln.id)) ids.push(vuln.id);
+        title = `Update ${vuln.product}`;
+      } else {
+        ids = [vuln.id];
+        title = vuln.name;
+      }
     }
+    if (openFindingCount(ids) === 0) throw new UserError("There are no open findings left to remediate.");
+
+    // A typed owner wins; otherwise the owner rules in Settings decide.
+    const suggested = resolveOwner(ids);
+    const owner = input.owner ?? suggested.owner;
+    const item = createItem({
+      vulnerabilityIds: ids,
+      title,
+      owner,
+      fixKey,
+      dueAt: input.dueAt ?? earliestDue(ids, new Date()),
+      notes: input.notes,
+      createdBy: user.name,
+    });
+    audit(user.email, "remediation.created", item.ref, { title, vulnerabilities: ids.length, owner });
+
+    const redirectTo = `/vulnerabilities/remediation/${item.id}`;
+    if (input.jira !== "on") return { redirectTo };
+    try {
+      await raiseIssue(item, user.email, owner === suggested.owner ? suggested.jiraAccountId : null);
+    } catch (error) {
+      // The remediation item stands; the Jira issue can be raised again from its page.
+      console.error(`jira issue for ${item.ref} failed:`, error instanceof Error ? error.message : error);
+    }
+    return { redirectTo };
   },
 );
 
@@ -122,28 +113,27 @@ export const raiseJiraForRemediation = adminAction(
     const item = db.select().from(remediations).where(eq(remediations.id, id)).get();
     if (!item) throw new UserError("That remediation item no longer exists.");
     if (item.jiraKey) throw new UserError(`${item.ref} already has issue ${item.jiraKey}.`);
-    const vuln = db.select().from(vulnerabilities).where(eq(vulnerabilities.id, item.vulnerabilityId)).get();
-    if (!vuln) throw new UserError("That vulnerability no longer exists.");
+    const suggested = resolveOwner(linkedVulnIds(id));
     let issue;
     try {
-      issue = await raiseJira(vuln, item.dueAt);
+      issue = await raiseIssue(item, user.email, item.owner === suggested.owner ? suggested.jiraAccountId : null);
     } catch (error) {
       throw new UserError(error instanceof Error ? error.message : "Jira did not accept the issue.");
     }
-    db.update(remediations)
-      .set({ jiraKey: issue.key, jiraUrl: issue.url, jiraStatus: "To Do", jiraStatusCategory: "new", jiraSyncedAt: new Date() })
-      .where(eq(remediations.id, id))
-      .run();
-    audit(user.email, "jira.issue_created", issue.key, { remediation: item.ref, demo: issue.demo });
-    return { message: issue.demo ? `Placeholder issue ${issue.key} attached.` : `Jira issue ${issue.key} raised.` };
+    return { message: issue.demo ? `Placeholder issue ${issue.key} attached (Jira is not connected).` : `Jira issue ${issue.key} raised.` };
   },
 );
 
+/**
+ * Edit a live item. "Done" is not offered: an item closes when the scanner
+ * stops reporting the problem. "Fix applied" (awaiting_scan) says the work
+ * is finished and the next scan should confirm it.
+ */
 export const updateRemediation = adminAction(
   "remediation.update",
   z.object({
     id: f.id,
-    status: z.enum(["open", "in_progress", "done", "cancelled"]),
+    status: z.enum(["open", "in_progress", "awaiting_scan", "cancelled"]),
     owner: f.text(120),
     dueAt: f.optionalDate,
     notes: f.optionalText(2000),
@@ -152,25 +142,38 @@ export const updateRemediation = adminAction(
     const db = getDb();
     const item = db.select().from(remediations).where(eq(remediations.id, id)).get();
     if (!item) throw new UserError("That remediation item no longer exists.");
-    if (values.status === "open" || values.status === "in_progress") {
-      const other = db
-        .select({ ref: remediations.ref })
-        .from(remediations)
-        .where(
-          and(
-            eq(remediations.vulnerabilityId, item.vulnerabilityId),
-            ne(remediations.id, id),
-            sql`${remediations.status} IN ('open', 'in_progress')`,
-          ),
-        )
-        .get();
-      if (other) throw new UserError(`${other.ref} is already open for this vulnerability.`);
+    if (item.status === "done") {
+      throw new UserError("This item is closed: the scanner confirmed the fix. Raise a new item if the problem has returned.");
+    }
+    if (item.status === "cancelled" && values.status !== "cancelled") {
+      const clash = db.get<{ ref: string }>(
+        sql`SELECT r.ref AS ref FROM remediation r JOIN remediation_vuln rv ON rv.remediationId = r.id
+            WHERE r.id != ${id} AND r.status IN ${ACTIVE_SQL}
+              AND rv.vulnerabilityId IN (SELECT vulnerabilityId FROM remediation_vuln WHERE remediationId = ${id}) LIMIT 1`,
+      );
+      if (clash) throw new UserError(`${clash.ref} now covers the same vulnerability, so this item cannot be reopened.`);
     }
     db.update(remediations).set(values).where(eq(remediations.id, id)).run();
     audit(user.email, "remediation.updated", item.ref, { from: item.status, to: values.status });
+    // If the scanner already agrees, close it now and not at the next sync.
+    await runRemediationAutomation(new Date(), user.email);
     return { message: `${item.ref} saved.` };
   },
 );
+
+/** Apply the automation rules now, without waiting for the next sync. */
+export const runAutomationNow = adminAction("remediation.automation_run", z.object({}), async (_input, user) => {
+  const r = await runRemediationAutomation(new Date(), user.email);
+  audit(user.email, "remediation.automation_run", null, r);
+  const parts = [
+    r.raised && `${r.raised} raised`,
+    r.attached && `${r.attached} vulnerabilities added to existing items`,
+    r.verified && `${r.verified} confirmed fixed`,
+    r.reminded && `${r.reminded} reminders sent`,
+    r.waiting && `${r.waiting} more waiting for the next run`,
+  ].filter(Boolean);
+  return { message: parts.length ? `Done: ${parts.join(", ")}.` : "Done. Nothing needed changing." };
+});
 
 export const createException = adminAction(
   "exception.create",

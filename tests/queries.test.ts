@@ -39,6 +39,8 @@ beforeAll(async () => {
   for (const connector of CONNECTORS) {
     // KEV has no demo mode and would call the internet; Teams has no sync.
     if (!connector.sync || !connector.hasDemo) continue;
+    // Only one vulnerability scanner is in use at a time; the other is switched off.
+    if (connector.isEnabled && !connector.isEnabled()) continue;
     await connector.sync("demo", { now: NOW, cursor: {} });
     snapshotToday(NOW);
     backfillDemoHistory(connector.id, NOW);
@@ -162,7 +164,8 @@ describe("page queries run against demo data", () => {
 
   it("settings", async () => {
     const settings = await getConnectorSettings();
-    expect(settings.connectors).toHaveLength(8);
+    expect(settings.connectors).toHaveLength(9);
+    expect(settings.connectors.find((c) => c.id === "qualys")?.mode).toBe("off");
     expect(settings.connectors.find((c) => c.id === "tenable")?.configured).toBe(false);
     expect((await getPolicySettings()).sla).toMatchObject({ critical: 7, high: 14 });
     expect((await getAuditLog(1)).pageCount).toBe(1);

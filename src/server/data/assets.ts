@@ -1,6 +1,8 @@
 import "server-only";
 import { eq, sql, type SQL } from "drizzle-orm";
+import { SOURCE_LABEL } from "@/lib/connectors-meta";
 import { requireUser } from "@/server/auth/guard";
+import { activeScanner } from "@/server/connectors/scanner";
 import { getDb } from "@/server/db/client";
 import { alerts, assets, connectorState, postureItems } from "@/server/db/schema";
 import { exceptedSql, getSlaPolicy, slaDueSql } from "@/server/metrics";
@@ -14,7 +16,9 @@ export type AssetListRow = {
   type: string;
   criticality: string;
   owner: string | null;
-  tenableId: string | null;
+  /** ID in whichever vulnerability scanner is in use, with that scanner's name. */
+  scannerId: string | null;
+  scannerLabel: string;
   defenderId: string | null;
   auvikId: string | null;
   azureId: string | null;
@@ -23,8 +27,9 @@ export type AssetListRow = {
   openTotal: number;
 };
 
-const ASSET_SELECT = sql`SELECT a.id AS id, a.hostname AS hostname, a.ip AS ip, a.os AS os, a.type AS type,
-  a.criticality AS criticality, a.owner AS owner, a.tenableId AS tenableId, a.defenderId AS defenderId,
+const assetSelect = () => sql`SELECT a.id AS id, a.hostname AS hostname, a.ip AS ip, a.os AS os, a.type AS type,
+  a.criticality AS criticality, a.owner AS owner, coalesce(a.tenableId, a.qualysId) AS scannerId,
+  ${SOURCE_LABEL[activeScanner()]} AS scannerLabel, a.defenderId AS defenderId,
   a.auvikId AS auvikId, a.azureId AS azureId,
   (SELECT count(*) FROM finding f JOIN vulnerability v ON v.id = f.vulnerabilityId WHERE f.assetId = a.id AND f.state != 'fixed' AND v.severity = 4) AS critical,
   (SELECT count(*) FROM finding f JOIN vulnerability v ON v.id = f.vulnerabilityId WHERE f.assetId = a.id AND f.state != 'fixed' AND v.severity = 3) AS high,
@@ -43,7 +48,7 @@ export async function listAssets(filters: { q?: string; type?: string }, page: n
   const whereSql = where.length ? sql`WHERE ${sql.join(where, sql` AND `)}` : sql``;
   const total = db.get<{ n: number }>(sql`SELECT count(*) AS n FROM asset a ${whereSql}`)?.n ?? 0;
   const rows = db.all<AssetListRow>(
-    sql`${ASSET_SELECT} ${whereSql} ORDER BY critical DESC, high DESC, openTotal DESC, a.hostname LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+    sql`${assetSelect()} ${whereSql} ORDER BY critical DESC, high DESC, openTotal DESC, a.hostname LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
   );
   return { rows, total, pageCount: Math.max(1, Math.ceil(total / pageSize)) };
 }
@@ -56,16 +61,18 @@ export async function getCoverageGaps() {
   await requireUser();
   const db = getDb();
   const states = db.select().from(connectorState).all();
-  const relevant = states.filter((s) => ["tenable", "defender", "auvik", "azure"].includes(s.id));
+  const scanner = activeScanner();
+  const relevant = states.filter((s) => [scanner, "defender", "auvik", "azure"].includes(s.id));
   return {
+    scanner: SOURCE_LABEL[scanner],
     notScanned: db.all<AssetListRow>(
-      sql`${ASSET_SELECT} WHERE a.tenableId IS NULL ORDER BY a.type, a.hostname`,
+      sql`${assetSelect()} WHERE a.tenableId IS NULL AND a.qualysId IS NULL ORDER BY a.type, a.hostname`,
     ),
     noEdr: db.all<AssetListRow>(
-      sql`${ASSET_SELECT} WHERE a.defenderId IS NULL AND a.type IN ('workstation', 'server', 'cloud') ORDER BY a.type, a.hostname`,
+      sql`${assetSelect()} WHERE a.defenderId IS NULL AND a.type IN ('workstation', 'server', 'cloud') ORDER BY a.type, a.hostname`,
     ),
     networkOnly: db.all<AssetListRow>(
-      sql`${ASSET_SELECT} WHERE a.auvikId IS NOT NULL AND a.tenableId IS NULL AND a.defenderId IS NULL AND a.azureId IS NULL ORDER BY a.hostname`,
+      sql`${assetSelect()} WHERE a.auvikId IS NOT NULL AND a.tenableId IS NULL AND a.qualysId IS NULL AND a.defenderId IS NULL AND a.azureId IS NULL ORDER BY a.hostname`,
     ),
     total: db.get<{ n: number }>(sql`SELECT count(*) AS n FROM asset`)?.n ?? 0,
     caveats: {
@@ -100,15 +107,14 @@ export async function getAsset(id: number) {
         WHERE f.assetId = ${id} AND f.state != 'fixed'
         ORDER BY v.kev DESC, v.severity DESC, f.firstSeen`,
   );
-  const like = `${asset.key}%`;
   const related = db
     .select()
     .from(alerts)
-    .where(sql`lower(${alerts.entity}) LIKE ${like}`)
+    .where(eq(alerts.entityKey, asset.key))
     .orderBy(sql`${alerts.firstSeen} DESC`)
     .limit(10)
     .all();
-  return { asset, findings, alerts: related, now };
+  return { asset, findings, alerts: related, scanner: SOURCE_LABEL[activeScanner()], now };
 }
 
 export async function getAzurePosture() {

@@ -1,4 +1,4 @@
-import { Badge, TabLinks } from "@/components/ui";
+import { Badge, TabLinks, type Tone } from "@/components/ui";
 import { DAY_MS, formatDate } from "@/lib/format";
 import { DUE_SOON_DAYS } from "@/server/domain/sla";
 
@@ -6,7 +6,7 @@ export function VulnTabs({
   current,
   counts,
 }: {
-  current: "vulnerabilities" | "remediation" | "exceptions";
+  current: "vulnerabilities" | "fixes" | "remediation" | "exceptions";
   counts: { remediation: number; exceptions: number };
 }) {
   return (
@@ -14,6 +14,7 @@ export function VulnTabs({
       current={current}
       tabs={[
         { key: "vulnerabilities", label: "Vulnerabilities", href: "/vulnerabilities" },
+        { key: "fixes", label: "By fix", href: "/vulnerabilities/fixes" },
         { key: "remediation", label: "Remediation", href: "/vulnerabilities/remediation", count: counts.remediation },
         { key: "exceptions", label: "Exceptions", href: "/vulnerabilities/exceptions", count: counts.exceptions },
       ]}
@@ -43,6 +44,19 @@ export function KevBadge({ ransomware = false }: { ransomware?: boolean }) {
       </span>
     </Badge>
   );
+}
+
+export const REMEDIATION_STATUS: Record<string, { label: string; tone: Tone }> = {
+  open: { label: "Open", tone: "accent" },
+  in_progress: { label: "In progress", tone: "accent" },
+  awaiting_scan: { label: "Fix reported, awaiting scan", tone: "warning" },
+  done: { label: "Confirmed fixed", tone: "good" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+};
+
+export function RemediationStatus({ status }: { status: string }) {
+  const s = REMEDIATION_STATUS[status] ?? { label: status, tone: "neutral" as Tone };
+  return <Badge tone={s.tone}>{s.label}</Badge>;
 }
 
 export function JiraRef({

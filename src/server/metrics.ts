@@ -74,21 +74,27 @@ export function snapshotToday(now: Date) {
 }
 
 /** Metric keys each connector owns, with how demo history should slope. */
+const SCANNER_METRICS = [
+  { key: "vuln.open.critical", past: 0.9, integer: true },
+  { key: "vuln.open.high", past: 0.5, integer: true },
+  { key: "vuln.open.medium", past: 0.2, integer: true },
+  { key: "vuln.open.low", past: 0.05, integer: true },
+  { key: "vuln.sla_breached", past: 0.4, integer: true },
+  { key: "vuln.kev_open", past: 0.6, integer: true },
+];
+
 export const CONNECTOR_METRICS: Partial<Record<ConnectorId, { key: string; past: number; integer: boolean }[]>> = {
-  tenable: [
-    { key: "vuln.open.critical", past: 0.9, integer: true },
-    { key: "vuln.open.high", past: 0.5, integer: true },
-    { key: "vuln.open.medium", past: 0.2, integer: true },
-    { key: "vuln.open.low", past: 0.05, integer: true },
-    { key: "vuln.sla_breached", past: 0.4, integer: true },
-    { key: "vuln.kev_open", past: 0.6, integer: true },
-  ],
+  tenable: SCANNER_METRICS,
+  qualys: SCANNER_METRICS,
   defender: [{ key: "score.m365", past: -0.14, integer: false }],
   azure: [{ key: "score.azure", past: -0.1, integer: false }],
   entra: [
     { key: "identity.mfa_pct", past: -0.08, integer: false },
     { key: "identity.mfa_gap", past: 0.8, integer: true },
     { key: "identity.risky_users", past: 0, integer: true },
+    { key: "identity.stale_users", past: 0.3, integer: true },
+    { key: "identity.guests", past: -0.1, integer: true },
+    { key: "identity.app_creds_expiring", past: 0, integer: true },
   ],
   auvik: [{ key: "network.devices", past: -0.03, integer: true }],
 };

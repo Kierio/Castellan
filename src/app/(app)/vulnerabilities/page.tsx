@@ -13,6 +13,7 @@ import {
   inputClass,
 } from "@/components/ui";
 import { JiraRef, KevBadge, SlaBadge, VulnTabs } from "@/components/vuln-bits";
+import { SCANNER_ID_LABEL, SCANNER_SCORE_LABEL, SOURCE_LABEL } from "@/lib/connectors-meta";
 import { one, pageNumber, withParams, type SearchParams } from "@/lib/page-types";
 import { getVulnTabCounts, listVulnerabilities } from "@/server/data/vulns";
 
@@ -26,19 +27,22 @@ export default async function VulnerabilitiesPage({ searchParams }: { searchPara
     kev: one(sp.kev) === "1",
     sla: one(sp.sla),
     unassigned: one(sp.unassigned) === "1",
+    fix: one(sp.fix),
   };
   const page = pageNumber(sp.page);
-  const [{ rows, total, pageCount, now }, counts] = await Promise.all([
+  const [{ rows, total, pageCount, scanner, now }, counts] = await Promise.all([
     listVulnerabilities(filters, page),
     getVulnTabCounts(),
   ]);
-  const filtered = Boolean(filters.q || filters.severity || filters.kev || filters.sla || filters.unassigned);
+  const filtered = Boolean(filters.q || filters.severity || filters.kev || filters.sla || filters.unassigned || filters.fix);
+  const scannerName = SOURCE_LABEL[scanner];
+  const scoreLabel = SCANNER_SCORE_LABEL[scanner];
 
   return (
     <>
       <PageHeader
         title="Vulnerabilities"
-        description="Open findings from Tenable, grouped by vulnerability and ordered by what to fix first: exploited in the wild, then severity, then Tenable's priority rating."
+        description={`Open findings from ${scannerName}, grouped by vulnerability and ordered by what to fix first: exploited in the wild, then severity, then CVSS score.`}
       />
       <VulnTabs current="vulnerabilities" counts={counts} />
 
@@ -48,7 +52,7 @@ export default async function VulnerabilitiesPage({ searchParams }: { searchPara
           <input
             name="q"
             defaultValue={filters.q}
-            placeholder="Name, CVE or plugin ID"
+            placeholder={`Name, CVE, product or ${SCANNER_ID_LABEL[scanner]} ID`}
             className={`${inputClass} w-64`}
           />
         </label>
@@ -77,6 +81,7 @@ export default async function VulnerabilitiesPage({ searchParams }: { searchPara
         <label className="flex h-9 items-center gap-2 text-sm">
           <input type="checkbox" name="unassigned" value="1" defaultChecked={filters.unassigned} /> No remediation raised
         </label>
+        {filters.fix && <input type="hidden" name="fix" value={filters.fix} />}
         <button type="submit" className={buttonClass("secondary")}>
           Apply
         </button>
@@ -87,10 +92,19 @@ export default async function VulnerabilitiesPage({ searchParams }: { searchPara
         )}
       </form>
 
+      {filters.fix && (
+        <p className="mb-3 text-sm text-ink-2">
+          Showing vulnerabilities cleared by one fix: <span className="font-medium text-ink">{rows[0]?.product ?? filters.fix}</span>.{" "}
+          <Link href="/vulnerabilities/fixes" className="text-accent-ink hover:underline">
+            Back to fixes
+          </Link>
+        </p>
+      )}
+
       <Card flush>
         {rows.length === 0 ? (
           <EmptyState title={filtered ? "Nothing matches these filters" : "No open vulnerabilities"}>
-            {filtered ? "Try clearing a filter." : "Findings appear here after the next Tenable sync."}
+            {filtered ? "Try clearing a filter." : `Findings appear here after the next ${scannerName} sync.`}
           </EmptyState>
         ) : (
           <>
@@ -99,7 +113,7 @@ export default async function VulnerabilitiesPage({ searchParams }: { searchPara
                 <tr>
                   <Th>Vulnerability</Th>
                   <Th>Severity</Th>
-                  <Th align="right">VPR</Th>
+                  <Th align="right">{scoreLabel}</Th>
                   <Th align="right">Assets</Th>
                   <Th>SLA</Th>
                   <Th>Remediation</Th>
@@ -122,7 +136,7 @@ export default async function VulnerabilitiesPage({ searchParams }: { searchPara
                     <Td>
                       <SeverityBadge severity={v.severity} />
                     </Td>
-                    <Td align="right">{v.vpr != null ? v.vpr.toFixed(1) : "–"}</Td>
+                    <Td align="right">{v.vendorScore != null ? (scanner === "tenable" ? v.vendorScore.toFixed(1) : Math.round(v.vendorScore)) : "–"}</Td>
                     <Td align="right">{v.openCount}</Td>
                     <Td>
                       {v.breached > 0 ? (
@@ -136,7 +150,7 @@ export default async function VulnerabilitiesPage({ searchParams }: { searchPara
                     <Td>
                       {v.remediation ? (
                         <span className="text-sm">
-                          <Link href={`/vulnerabilities/${v.id}#remediation`} className="hover:underline">
+                          <Link href={`/vulnerabilities/remediation/${v.remediation.id}`} className="hover:underline">
                             {v.remediation.ref}
                           </Link>
                           <span className="block text-xs">

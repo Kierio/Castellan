@@ -61,6 +61,8 @@ export const connectorState = sqliteTable("connector_state", {
   nextRunAt: ts(),
   leaseUntil: ts(),
   cursor: text({ mode: "json" }).$type<Record<string, unknown>>(),
+  /** Set when a failure streak has been announced in Teams; cleared on the next success. */
+  failNotifiedAt: ts(),
 });
 
 export const syncRuns = sqliteTable(
@@ -130,6 +132,8 @@ export const assets = sqliteTable(
     notes: text(),
     tenableId: text(),
     tenableSeenAt: ts(),
+    qualysId: text(),
+    qualysSeenAt: ts(),
     defenderId: text(),
     defenderSeenAt: ts(),
     auvikId: text(),
@@ -146,12 +150,20 @@ export const vulnerabilities = sqliteTable(
   "vulnerability",
   {
     id: id(),
-    pluginId: text().notNull(),
+    /** Which scanner reported it. Only one scanner is in use at a time. */
+    source: text({ enum: ["tenable", "qualys"] }).notNull().default("tenable"),
+    /** The scanner's own ID: a Tenable plugin ID or a Qualys QID. */
+    externalId: text().notNull().default(""),
     name: text().notNull(),
     /** 0 info · 1 low · 2 medium · 3 high · 4 critical */
     severity: integer().notNull(),
     cvss: real(),
-    vpr: real(),
+    /** The scanner's own risk score: Tenable VPR (0–10) or Qualys QDS (0–100). */
+    vendorScore: real(),
+    /** Product the fix applies to ("Mozilla Firefox"), used to group findings by fix. */
+    product: text(),
+    /** Set when a breach of the remediation deadline has been announced; cleared when none remain. */
+    breachNotifiedAt: ts(),
     cves: text({ mode: "json" }).$type<string[]>().notNull(),
     family: text(),
     synopsis: text(),
@@ -161,7 +173,7 @@ export const vulnerabilities = sqliteTable(
     kevDueAt: ts(),
     kevRansomware: bool().notNull().default(false),
   },
-  (t) => [uniqueIndex("vuln_plugin_idx").on(t.pluginId)],
+  (t) => [uniqueIndex("vuln_source_idx").on(t.source, t.externalId), index("vuln_product_idx").on(t.product)],
 );
 
 export const findings = sqliteTable(
@@ -191,21 +203,63 @@ export const findings = sqliteTable(
 export const remediations = sqliteTable("remediation", {
   id: id(),
   ref: text().notNull(),
-  vulnerabilityId: integer()
-    .notNull()
-    .references(() => vulnerabilities.id, { onDelete: "cascade" }),
   title: text().notNull(),
   owner: text().notNull(),
-  status: text({ enum: ["open", "in_progress", "done", "cancelled"] })
+  /**
+   * awaiting_scan: the fix is reported as applied (Jira done, or marked by
+   * hand) but the scanner still sees it. Only a clean scan moves it to done.
+   */
+  status: text({ enum: ["open", "in_progress", "awaiting_scan", "done", "cancelled"] })
     .notNull()
     .default("open"),
   dueAt: ts(),
   notes: text(),
+  /** Product key when the item covers every vulnerability fixed by one update. */
+  fixKey: text(),
+  /** True when the app raised it from the automation rules. */
+  auto: bool().notNull().default(false),
   jiraKey: text(),
   jiraUrl: text(),
   jiraStatus: text(),
   jiraStatusCategory: text(),
   jiraSyncedAt: ts(),
+  /** When Jira first reported the issue as done. */
+  jiraDoneAt: ts(),
+  /** When the scanner confirmed nothing covered by the item is still open. */
+  verifiedAt: ts(),
+  remindedSoonAt: ts(),
+  remindedBreachAt: ts(),
+  createdAt: ts().notNull(),
+  createdBy: text().notNull(),
+});
+
+/** Which vulnerabilities a remediation item covers. */
+export const remediationVulns = sqliteTable(
+  "remediation_vuln",
+  {
+    remediationId: integer()
+      .notNull()
+      .references(() => remediations.id, { onDelete: "cascade" }),
+    vulnerabilityId: integer()
+      .notNull()
+      .references(() => vulnerabilities.id, { onDelete: "cascade" }),
+    addedAt: ts().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.remediationId, t.vulnerabilityId] }),
+    index("remediation_vuln_vuln_idx").on(t.vulnerabilityId),
+  ],
+);
+
+/** Ordered rules that decide who owns a remediation item. First match wins. */
+export const ownerRules = sqliteTable("owner_rule", {
+  id: id(),
+  sort: integer().notNull(),
+  field: text({ enum: ["product", "hostname", "asset_type"] }).notNull(),
+  /** Case-insensitive; * matches any run of characters. Exact value for asset_type. */
+  pattern: text().notNull(),
+  owner: text().notNull(),
+  jiraAccountId: text(),
   createdAt: ts().notNull(),
   createdBy: text().notNull(),
 });
@@ -302,12 +356,38 @@ export const alerts = sqliteTable(
     triagedBy: text(),
     incidentId: integer().references(() => incidents.id, { onDelete: "set null" }),
     notifiedAt: ts(),
+    /** Normalised entity for grouping across tools: short lower-case hostname, or lower-case UPN. */
+    entityKey: text(),
+    /** The suppression rule that closed this alert, if one did. */
+    ruleId: integer(),
   },
   (t) => [
     uniqueIndex("alert_source_idx").on(t.source, t.externalId),
     index("alert_triage_idx").on(t.triage),
+    index("alert_entity_idx").on(t.entityKey),
   ],
 );
+
+/** Time-boxed rules that close known-benign alerts as they arrive. */
+export const alertRules = sqliteTable("alert_rule", {
+  id: id(),
+  name: text().notNull(),
+  /** Null matches any source. */
+  source: text({ enum: ["defender", "azure", "entra", "auvik"] }),
+  /** Case-insensitive substring of the alert title. */
+  titleContains: text().notNull(),
+  /** Optional case-insensitive substring of the entity. */
+  entityContains: text(),
+  /** The rule never touches alerts above this severity (0–4). */
+  maxSeverity: integer().notNull().default(2),
+  reason: text().notNull(),
+  expiresAt: ts().notNull(),
+  createdAt: ts().notNull(),
+  createdBy: text().notNull(),
+  revokedAt: ts(),
+  matchCount: integer().notNull().default(0),
+  lastMatchedAt: ts(),
+});
 
 export const playbooks = sqliteTable("playbook", {
   slug: text().primaryKey(),
@@ -417,9 +497,103 @@ export const controls = sqliteTable(
     notes: text(),
     reviewedAt: ts(),
     updatedBy: text(),
+    /** Shared topic ("mfa", "patching") that links equivalent controls across frameworks. */
+    theme: text(),
+    /** Key of a live measure (see domain/measures.ts) that evidences this control. */
+    measure: text(),
+    /** Recurring task whose completions count as evidence. */
+    taskTemplateId: integer(),
   },
-  (t) => [uniqueIndex("control_ref_idx").on(t.frameworkSlug, t.ref)],
+  (t) => [uniqueIndex("control_ref_idx").on(t.frameworkSlug, t.ref), index("control_theme_idx").on(t.theme)],
 );
+
+/** Evidence collected for a control: measure readings, task completions, notes. */
+export const controlEvidence = sqliteTable(
+  "control_evidence",
+  {
+    id: id(),
+    controlId: integer()
+      .notNull()
+      .references(() => controls.id, { onDelete: "cascade" }),
+    at: ts().notNull(),
+    kind: text({ enum: ["measure", "task", "note"] }).notNull(),
+    summary: text().notNull(),
+    /** Measure key, or task instance id, that produced the entry. */
+    ref: text(),
+    createdBy: text().notNull(),
+  },
+  (t) => [index("control_evidence_control_idx").on(t.controlId, t.at)],
+);
+
+// ── Reports ────────────────────────────────────────────────────────────
+
+/** A monthly report frozen as it stood when the month closed. */
+export const reportSnapshots = sqliteTable("report_snapshot", {
+  /** YYYY-MM */
+  month: text().primaryKey(),
+  generatedAt: ts().notNull(),
+  data: text().notNull(),
+});
+
+// ── Registers ──────────────────────────────────────────────────────────
+
+export const suppliers = sqliteTable("supplier", {
+  id: id(),
+  name: text().notNull(),
+  service: text().notNull(),
+  criticality: text({ enum: ["low", "medium", "high", "critical"] }).notNull().default("medium"),
+  /** What data or access the supplier has. */
+  dataShared: text(),
+  owner: text().notNull(),
+  contact: text(),
+  /** Certifications or other assurance held, e.g. "ISO 27001 (expires 2027-03)". */
+  assurance: text(),
+  contractEnd: ts(),
+  lastReviewedAt: ts(),
+  nextReviewAt: ts(),
+  status: text({ enum: ["active", "ended"] }).notNull().default("active"),
+  notes: text(),
+  createdAt: ts().notNull(),
+  updatedAt: ts().notNull(),
+});
+
+export const policyDocs = sqliteTable("policy_doc", {
+  id: id(),
+  title: text().notNull(),
+  owner: text().notNull(),
+  version: text(),
+  status: text({ enum: ["draft", "approved", "retired"] }).notNull().default("draft"),
+  approvedAt: ts(),
+  nextReviewAt: ts(),
+  /** Where the document lives (https link or a file path people recognise). */
+  link: text(),
+  notes: text(),
+  createdAt: ts().notNull(),
+  updatedAt: ts().notNull(),
+});
+
+/** Things that expire: TLS certificates, domain names, licences, app secrets. */
+export const expiryWatches = sqliteTable("expiry_watch", {
+  id: id(),
+  kind: text({ enum: ["certificate", "domain", "other"] }).notNull(),
+  name: text().notNull(),
+  /** For certificates checked over the network. */
+  host: text(),
+  port: integer(),
+  /** True when the app reads the expiry date itself by connecting to host:port. */
+  autoCheck: bool().notNull().default(false),
+  expiresAt: ts(),
+  owner: text(),
+  notes: text(),
+  issuer: text(),
+  subject: text(),
+  lastCheckedAt: ts(),
+  lastError: text(),
+  /** Highest warning already sent: 0 none · 1 thirty days · 2 seven days · 3 expired. */
+  notifiedStage: integer().notNull().default(0),
+  createdAt: ts().notNull(),
+  createdBy: text().notNull(),
+});
 
 export type Role = "Admin" | "Viewer";
 export type AssetRow = typeof assets.$inferSelect;
@@ -428,3 +602,10 @@ export type IncidentRow = typeof incidents.$inferSelect;
 export type RiskRow = typeof risks.$inferSelect;
 export type ControlRow = typeof controls.$inferSelect;
 export type RemediationRow = typeof remediations.$inferSelect;
+export type VulnerabilityRow = typeof vulnerabilities.$inferSelect;
+export type AlertRuleRow = typeof alertRules.$inferSelect;
+export type OwnerRuleRow = typeof ownerRules.$inferSelect;
+export type SupplierRow = typeof suppliers.$inferSelect;
+export type PolicyDocRow = typeof policyDocs.$inferSelect;
+export type ExpiryWatchRow = typeof expiryWatches.$inferSelect;
+export type ControlEvidenceRow = typeof controlEvidence.$inferSelect;

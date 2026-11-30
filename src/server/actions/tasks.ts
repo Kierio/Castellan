@@ -5,6 +5,7 @@ import { z } from "zod";
 import { audit } from "@/server/audit";
 import { getDb } from "@/server/db/client";
 import { taskInstances, taskTemplates } from "@/server/db/schema";
+import { recordTaskEvidence, removeTaskEvidence } from "@/server/domain/control-evidence";
 import { ensureTaskInstances } from "@/server/domain/task-instances";
 import { CADENCES } from "@/server/domain/tasks";
 import { adminAction, f, UserError } from "./safe";
@@ -20,6 +21,8 @@ export const completeTask = adminAction(
       .set({ completedAt: new Date(), completedBy: user.name, notes })
       .where(eq(taskInstances.id, id))
       .run();
+    // Completing a task is evidence for any control linked to it.
+    recordTaskEvidence(id);
     audit(user.email, "task.completed", String(id), { period: instance.periodKey });
     return { message: "Marked done." };
   },
@@ -31,6 +34,7 @@ export const reopenTask = adminAction("task.reopen", z.object({ id: f.id }), asy
     .set({ completedAt: null, completedBy: null })
     .where(eq(taskInstances.id, id))
     .run();
+  removeTaskEvidence(id);
   audit(user.email, "task.reopened", String(id));
   return { message: "Reopened." };
 });

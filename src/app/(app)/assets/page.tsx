@@ -25,7 +25,7 @@ export const metadata = { title: "Assets" };
 /** Which tools can see this device. Present sources are named; missing ones are struck through. */
 function Sources({ a }: { a: AssetListRow }) {
   const sources: [string, string | null][] = [
-    ["Tenable", a.tenableId],
+    [a.scannerLabel, a.scannerId],
     ["Defender", a.defenderId],
     ["Auvik", a.auvikId],
     ["Azure", a.azureId],
@@ -99,7 +99,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Searc
     <>
       <PageHeader
         title="Assets"
-        description="Every device and VM that Tenable, Defender, Auvik or Azure knows about, merged by hostname."
+        description="Every device and VM that the vulnerability scanner, Defender, Auvik or Azure knows about, merged by hostname."
       />
       <TabLinks
         current={view}
@@ -173,7 +173,7 @@ async function Gaps() {
         </p>
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatTile label="Not scanned by Tenable" value={gaps.notScanned.length} sub={`of ${gaps.total} known assets`}
+        <StatTile label={`Not scanned by ${gaps.scanner}`} value={gaps.notScanned.length} sub={`of ${gaps.total} known assets`}
           tone={gaps.notScanned.length ? "serious" : "good"} />
         <StatTile label="Computers without Defender" value={gaps.noEdr.length} sub="workstations, servers and cloud VMs"
           tone={gaps.noEdr.length ? "serious" : "good"} />
@@ -187,7 +187,7 @@ async function Gaps() {
       <Card title="Computers without Defender" description="Workstations, servers and VMs with no onboarded Defender for Endpoint agent." flush>
         {gaps.noEdr.length ? <AssetTable rows={gaps.noEdr} showVulns={false} /> : <EmptyState title="None" />}
       </Card>
-      <Card title="Not scanned by Tenable" description="Known to another tool but absent from vulnerability scans, so their weaknesses are invisible here." flush>
+      <Card title={`Not scanned by ${gaps.scanner}`} description="Known to another tool but absent from vulnerability scans, so their weaknesses are invisible here." flush>
         {gaps.notScanned.length ? <AssetTable rows={gaps.notScanned} showVulns={false} /> : <EmptyState title="None" />}
       </Card>
     </div>
