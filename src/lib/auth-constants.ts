@@ -4,9 +4,9 @@
 const isProduction = process.env.NODE_ENV === "production";
 
 /** `__Host-` pins the cookie to this host, HTTPS and path "/". */
-export const SESSION_COOKIE = isProduction ? "__Host-secanalyst" : "secanalyst_session";
-export const AUTH_STATE_COOKIE = "secanalyst_auth_state";
-export const DEV_ROLE_COOKIE = "secanalyst_dev_role";
+export const SESSION_COOKIE = isProduction ? "__Host-castellan" : "castellan_session";
+export const AUTH_STATE_COOKIE = "castellan_auth_state";
+export const DEV_ROLE_COOKIE = "castellan_dev_role";
 
 export const SESSION_HOURS = 8;
 

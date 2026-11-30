@@ -9,7 +9,7 @@ import * as schema from "./schema";
 
 export type Db = BetterSQLite3Database<typeof schema>;
 
-const globalForDb = globalThis as unknown as { __secanalystDb?: Db };
+const globalForDb = globalThis as unknown as { __castellanDb?: Db };
 
 /**
  * Apply pending migrations to an open connection and return the typed handle.
@@ -45,10 +45,10 @@ function open(file: string): Db {
 
 /** Process-wide database handle. Migrations run when it is first opened. */
 export function getDb(): Db {
-  if (!globalForDb.__secanalystDb) {
-    globalForDb.__secanalystDb = open(getEnv().DATABASE_PATH);
+  if (!globalForDb.__castellanDb) {
+    globalForDb.__castellanDb = open(getEnv().DATABASE_PATH);
   }
-  return globalForDb.__secanalystDb;
+  return globalForDb.__castellanDb;
 }
 
 /** Fresh in-memory database for tests. */
@@ -58,5 +58,5 @@ export function createTestDb(): Db {
 
 /** Replace the process-wide handle (tests only). */
 export function setDbForTests(db: Db) {
-  globalForDb.__secanalystDb = db;
+  globalForDb.__castellanDb = db;
 }

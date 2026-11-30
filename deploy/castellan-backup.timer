@@ -1,5 +1,5 @@
 [Unit]
-Description=Nightly SecAnalyst database backup
+Description=Nightly Castellan database backup
 
 [Timer]
 OnCalendar=*-*-* 01:30:00

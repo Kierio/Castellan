@@ -1,15 +1,15 @@
 [Unit]
-Description=SecAnalyst security operations workspace
+Description=Castellan security operations workspace
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=secanalyst
-Group=secanalyst
-WorkingDirectory=/opt/secanalyst
+User=castellan
+Group=castellan
+WorkingDirectory=/opt/castellan
 # Root-owned, mode 0600. Holds every credential the app uses.
-EnvironmentFile=/etc/secanalyst/secanalyst.env
+EnvironmentFile=/etc/castellan/castellan.env
 Environment=NODE_ENV=production
 # Listen on loopback only; nginx terminates TLS in front.
 ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
@@ -22,7 +22,7 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/secanalyst /opt/secanalyst/.next/cache
+ReadWritePaths=/var/lib/castellan /opt/castellan/.next/cache
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

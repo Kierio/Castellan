@@ -72,7 +72,7 @@ export function Sidebar({ counts, footer }: { counts: NavCounts; footer: React.R
     <aside className="no-print flex flex-col border-b border-line bg-surface md:sticky md:top-0 md:h-screen md:border-b-0 md:border-r">
       <Link href="/" className="flex items-center gap-2 px-4 py-4">
         <ShieldCheck className="size-5 text-accent" aria-hidden />
-        <span className="text-sm font-semibold tracking-tight">SecAnalyst</span>
+        <span className="text-sm font-semibold tracking-tight">Castellan</span>
       </Link>
 
       <nav

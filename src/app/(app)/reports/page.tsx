@@ -359,7 +359,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Searc
       </Section>
 
       <p className="mt-8 text-xs text-muted">
-        Sources: {r.scanner ?? "the vulnerability scanner"}, Microsoft Defender XDR, Defender for Cloud, Entra ID, Auvik and records kept in SecAnalyst.
+        Sources: {r.scanner ?? "the vulnerability scanner"}, Microsoft Defender XDR, Defender for Cloud, Entra ID, Auvik and records kept in Castellan.
         Month-over-month movements come from daily snapshots and are blank until a month has data at both ends.
       </p>
     </div>

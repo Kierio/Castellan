@@ -1,4 +1,4 @@
-# Setting up SecAnalyst on your own server
+# Setting up Castellan on your own server
 
 This guide takes you from an empty Linux VM to a running app with Entra ID sign-in, then through connecting each tool. Connect tools one at a time: each runs on demo data until its credentials are added, and nothing else depends on it.
 
@@ -7,7 +7,7 @@ Items marked **Check** are details that could not be confirmed against your tena
 ## 1. What you need
 
 - A Linux VM (Ubuntu Server 24.04 LTS or similar), 2 vCPU, 4 GB RAM, 20 GB disk.
-- An internal DNS name, for example `secanalyst.corp.example`, and a TLS certificate for it from your internal CA. Every viewer's browser must trust that CA.
+- An internal DNS name, for example `castellan.corp.example`, and a TLS certificate for it from your internal CA. Every viewer's browser must trust that CA.
 - Rights in Entra ID to create app registrations and grant admin consent.
 - Outbound HTTPS from the server to the hosts in section 8.
 
@@ -22,16 +22,16 @@ sudo apt install -y nodejs
 sudo corepack enable
 
 # Service account and directories
-sudo useradd --system --home /opt/secanalyst --shell /usr/sbin/nologin secanalyst
-sudo mkdir -p /opt/secanalyst /var/lib/secanalyst /var/backups/secanalyst /etc/secanalyst
-sudo chown secanalyst:secanalyst /var/lib/secanalyst /var/backups/secanalyst
-sudo chmod 700 /var/lib/secanalyst /var/backups/secanalyst
+sudo useradd --system --home /opt/castellan --shell /usr/sbin/nologin castellan
+sudo mkdir -p /opt/castellan /var/lib/castellan /var/backups/castellan /etc/castellan
+sudo chown castellan:castellan /var/lib/castellan /var/backups/castellan
+sudo chmod 700 /var/lib/castellan /var/backups/castellan
 
-# Code: copy or clone the repository into /opt/secanalyst, then build
-cd /opt/secanalyst
+# Code: copy or clone the repository into /opt/castellan, then build
+cd /opt/castellan
 sudo pnpm install --frozen-lockfile
 sudo pnpm build
-sudo mkdir -p .next/cache && sudo chown -R secanalyst:secanalyst .next/cache
+sudo mkdir -p .next/cache && sudo chown -R castellan:castellan .next/cache
 ```
 
 ## 3. Configuration file
@@ -39,17 +39,17 @@ sudo mkdir -p .next/cache && sudo chown -R secanalyst:secanalyst .next/cache
 All settings and credentials live in one root-only file. Nothing secret is stored in the database or entered through the web interface.
 
 ```bash
-sudo cp /opt/secanalyst/.env.example /etc/secanalyst/secanalyst.env
-sudo chown root:root /etc/secanalyst/secanalyst.env
-sudo chmod 600 /etc/secanalyst/secanalyst.env
-sudoedit /etc/secanalyst/secanalyst.env
+sudo cp /opt/castellan/.env.example /etc/castellan/castellan.env
+sudo chown root:root /etc/castellan/castellan.env
+sudo chmod 600 /etc/castellan/castellan.env
+sudoedit /etc/castellan/castellan.env
 ```
 
 Set these first:
 
 ```ini
-APP_BASE_URL=https://secanalyst.corp.example
-DATABASE_PATH=/var/lib/secanalyst/secanalyst.db
+APP_BASE_URL=https://castellan.corp.example
+DATABASE_PATH=/var/lib/castellan/castellan.db
 AUTH_MODE=entra
 ```
 
@@ -57,22 +57,22 @@ AUTH_MODE=entra
 
 ## 4. Entra ID sign-in (app registration 1)
 
-1. Entra admin centre → **App registrations** → **New registration**. Name it `SecAnalyst sign-in`. Single tenant.
-2. **Redirect URI**: platform **Web**, value `https://secanalyst.corp.example/auth/callback`. It must match `APP_BASE_URL` exactly. The name only has to resolve for your users' browsers, not from the internet.
+1. Entra admin centre → **App registrations** → **New registration**. Name it `Castellan sign-in`. Single tenant.
+2. **Redirect URI**: platform **Web**, value `https://castellan.corp.example/auth/callback`. It must match `APP_BASE_URL` exactly. The name only has to resolve for your users' browsers, not from the internet.
 3. **App roles** → create two roles, allowed member type **Users/Groups**:
    - Display name `Admin`, value `Admin`
    - Display name `Viewer`, value `Viewer`
-4. **Enterprise applications** → `SecAnalyst sign-in` → **Properties** → set **Assignment required** to **Yes**.
+4. **Enterprise applications** → `Castellan sign-in` → **Properties** → set **Assignment required** to **Yes**.
 5. **Users and groups** → assign yourself `Admin` and each reader `Viewer`.
 6. **Certificates & secrets** → upload a certificate (preferred over a client secret):
 
    ```bash
    sudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
-     -subj "/CN=secanalyst-signin" \
-     -keyout /etc/secanalyst/signin.key -out /etc/secanalyst/signin.crt
-   sudo chown root:secanalyst /etc/secanalyst/signin.key && sudo chmod 640 /etc/secanalyst/signin.key
+     -subj "/CN=castellan-signin" \
+     -keyout /etc/castellan/signin.key -out /etc/castellan/signin.crt
+   sudo chown root:castellan /etc/castellan/signin.key && sudo chmod 640 /etc/castellan/signin.key
    # SHA-256 thumbprint for the env file:
-   openssl x509 -in /etc/secanalyst/signin.crt -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :
+   openssl x509 -in /etc/castellan/signin.crt -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :
    ```
 
    Upload `signin.crt` to the app registration.
@@ -82,7 +82,7 @@ AUTH_MODE=entra
    ENTRA_TENANT_ID=<Directory (tenant) ID>
    ENTRA_SIGNIN_CLIENT_ID=<Application (client) ID>
    ENTRA_SIGNIN_CERT_THUMBPRINT_SHA256=<thumbprint from above>
-   ENTRA_SIGNIN_CERT_KEY_PATH=/etc/secanalyst/signin.key
+   ENTRA_SIGNIN_CERT_KEY_PATH=/etc/castellan/signin.key
    ```
 
 Anyone who signs in without an assigned role is refused by the app itself, which covers Global Administrators (they bypass "assignment required").
@@ -90,17 +90,17 @@ Anyone who signs in without an assigned role is refused by the app itself, which
 ## 5. Run it
 
 ```bash
-sudo cp /opt/secanalyst/deploy/secanalyst.service /etc/systemd/system/
+sudo cp /opt/castellan/deploy/castellan.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now secanalyst
-sudo systemctl status secanalyst        # should be "active (running)"
+sudo systemctl enable --now castellan
+sudo systemctl status castellan        # should be "active (running)"
 curl -s http://127.0.0.1:3000/api/health  # {"status":"ok"}
 
 # TLS reverse proxy
-sudo mkdir -p /etc/ssl/secanalyst        # put fullchain.pem and privkey.pem here
-sudo cp /opt/secanalyst/deploy/nginx.conf /etc/nginx/sites-available/secanalyst
-sudoedit /etc/nginx/sites-available/secanalyst   # set server_name, uncomment the allow/deny lines
-sudo ln -s /etc/nginx/sites-available/secanalyst /etc/nginx/sites-enabled/
+sudo mkdir -p /etc/ssl/castellan        # put fullchain.pem and privkey.pem here
+sudo cp /opt/castellan/deploy/nginx.conf /etc/nginx/sites-available/castellan
+sudoedit /etc/nginx/sites-available/castellan   # set server_name, uncomment the allow/deny lines
+sudo ln -s /etc/nginx/sites-available/castellan /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 
 # Host firewall: HTTPS in, nothing else
@@ -108,19 +108,19 @@ sudo ufw allow from 10.20.0.0/16 to any port 443 proto tcp
 sudo ufw allow OpenSSH && sudo ufw enable
 ```
 
-Browse to `https://secanalyst.corp.example` and sign in. You should land on the dashboard with a yellow "Demo data" banner.
+Browse to `https://castellan.corp.example` and sign in. You should land on the dashboard with a yellow "Demo data" banner.
 
-Logs: `sudo journalctl -u secanalyst -f`
+Logs: `sudo journalctl -u castellan -f`
 
 ## 6. Connect your tools
 
-After each change to the env file: `sudo systemctl restart secanalyst`, then **Settings → Connectors → Test connection**, then **Sync now**. When a connector switches from demo to live, its demo data is deleted first, including any remediation items or triage notes you made against demo records.
+After each change to the env file: `sudo systemctl restart castellan`, then **Settings → Connectors → Test connection**, then **Sync now**. When a connector switches from demo to live, its demo data is deleted first, including any remediation items or triage notes you made against demo records.
 
 ### Microsoft: Defender XDR, Entra ID and Defender for Cloud (app registration 2)
 
 One read-only app registration serves all three. Keep it separate from the sign-in registration so a problem with one does not expose the other.
 
-1. **New registration** → `SecAnalyst connectors`, single tenant, no redirect URI.
+1. **New registration** → `Castellan connectors`, single tenant, no redirect URI.
 2. **API permissions** → **Microsoft Graph** → **Application permissions**, add and then **Grant admin consent**:
 
    | Permission | Used for |
@@ -140,14 +140,14 @@ One read-only app registration serves all three. Keep it separate from the sign-
 
    Every permission is read-only. The app never writes to Microsoft 365 or Azure.
 3. Create and upload a certificate exactly as in section 4, as `connector.key` / `connector.crt`.
-4. For Defender for Cloud: in each Azure subscription, **Access control (IAM)** → add role assignment **Security Reader** to `SecAnalyst connectors`.
+4. For Defender for Cloud: in each Azure subscription, **Access control (IAM)** → add role assignment **Security Reader** to `Castellan connectors`.
    **Check**: if recommendations come back empty, also assign **Reader**.
 5. Env file:
 
    ```ini
    ENTRA_CONNECTOR_CLIENT_ID=<Application (client) ID>
    ENTRA_CONNECTOR_CERT_THUMBPRINT_SHA256=<thumbprint>
-   ENTRA_CONNECTOR_CERT_KEY_PATH=/etc/secanalyst/connector.key
+   ENTRA_CONNECTOR_CERT_KEY_PATH=/etc/castellan/connector.key
    AZURE_SUBSCRIPTION_IDS=<id>,<id>
    ```
 
@@ -155,7 +155,7 @@ One read-only app registration serves all three. Keep it separate from the sign-
 
 ### Tenable Vulnerability Management
 
-1. In Tenable, create a dedicated user, for example `svc-secanalyst`, with the **Basic** role and **Can View** permission on all assets.
+1. In Tenable, create a dedicated user, for example `svc-castellan`, with the **Basic** role and **Can View** permission on all assets.
 2. Sign in as that user → **My Account** → **API Keys** → **Generate**.
 3. Env file: `TENABLE_ACCESS_KEY=` and `TENABLE_SECRET_KEY=`.
 
@@ -165,14 +165,14 @@ The first sync exports every open finding and can take several minutes. **Check*
 
 Only one vulnerability scanner is in use at a time.
 
-1. In Qualys, create a dedicated user, for example `svc-secanalyst`, with the **Reader** role and API access, and put every asset group you want reported into its scope. A Reader sees only the hosts in its assigned asset groups, and Cloud Agent hosts only if they are licensed for VM.
+1. In Qualys, create a dedicated user, for example `svc-castellan`, with the **Reader** role and API access, and put every asset group you want reported into its scope. A Reader sees only the hosts in its assigned asset groups, and Cloud Agent hosts only if they are licensed for VM.
 2. Find your platform's API server at <https://www.qualys.com/platform-identification/>. It starts with `qualysapi.`, for example `https://qualysapi.qg1.apps.qualys.co.uk` for UK1.
 3. Env file:
 
    ```ini
    VULN_SCANNER=qualys
    QUALYS_API_URL=https://qualysapi.<your platform>
-   QUALYS_USERNAME=svc-secanalyst
+   QUALYS_USERNAME=svc-castellan
    QUALYS_PASSWORD=<password>
    ```
 
@@ -211,7 +211,7 @@ Whether or not automatic raising is on, the app adds newly found vulnerabilities
 
    ```ini
    JIRA_BASE_URL=https://yourcompany.atlassian.net
-   JIRA_EMAIL=svc-secanalyst@yourcompany.example
+   JIRA_EMAIL=svc-castellan@yourcompany.example
    JIRA_API_TOKEN=<token>
    JIRA_PROJECT_KEY=SEC
    JIRA_ISSUE_TYPE=Task
@@ -242,14 +242,14 @@ On by default, no credentials. Set `KEV_FEED=off` if the server cannot reach `ww
 ## 7. Backups
 
 ```bash
-sudo chmod +x /opt/secanalyst/deploy/backup.sh
-sudo cp /opt/secanalyst/deploy/secanalyst-backup.{service,timer} /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now secanalyst-backup.timer
+sudo chmod +x /opt/castellan/deploy/backup.sh
+sudo cp /opt/castellan/deploy/castellan-backup.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now castellan-backup.timer
 ```
 
-This writes a verified copy to `/var/backups/secanalyst` each night and keeps 14 days. Include that folder in your normal server backup so a copy leaves the machine.
+This writes a verified copy to `/var/backups/castellan` each night and keeps 14 days. Include that folder in your normal server backup so a copy leaves the machine.
 
-To restore: stop the service, replace `/var/lib/secanalyst/secanalyst.db` with a backup file (delete any `.db-wal` and `.db-shm` beside it), fix ownership, start the service. Practise this once a quarter; there is a recurring task for it.
+To restore: stop the service, replace `/var/lib/castellan/castellan.db` with a backup file (delete any `.db-wal` and `.db-shm` beside it), fix ownership, start the service. Practise this once a quarter; there is a recurring task for it.
 
 ## 8. Outbound firewall allow-list
 
@@ -276,15 +276,15 @@ Behind a TLS-inspecting proxy, add to the env file: `NODE_EXTRA_CA_CERTS=/path/t
 Next.js publishes security releases monthly. To update:
 
 ```bash
-cd /opt/secanalyst
+cd /opt/castellan
 sudo git pull            # or copy the new release in
 sudo pnpm install --frozen-lockfile
 sudo pnpm build
-sudo chown -R secanalyst:secanalyst .next/cache
-sudo systemctl restart secanalyst
+sudo chown -R castellan:castellan .next/cache
+sudo systemctl restart castellan
 ```
 
-Database changes apply automatically on start. Run the backup first (`sudo systemctl start secanalyst-backup.service`): an update can change the database structure, and the backup is your way back. If a migration ever leaves the data inconsistent the service refuses to start and says so; restore the backup and report it. Enable unattended OS security updates (`sudo apt install unattended-upgrades`).
+Database changes apply automatically on start. Run the backup first (`sudo systemctl start castellan-backup.service`): an update can change the database structure, and the backup is your way back. If a migration ever leaves the data inconsistent the service refuses to start and says so; restore the backup and report it. Enable unattended OS security updates (`sudo apt install unattended-upgrades`).
 
 ## 10. If you would rather use Windows Server
 
@@ -294,7 +294,7 @@ The app itself is the same. The differences:
 - Run `node node_modules\next\dist\bin\next start -H 127.0.0.1 -p 3000` as a Windows service using a service wrapper such as WinSW, under a dedicated low-privilege account, with the settings from `.env.example` supplied as the service's environment variables.
 - Use IIS with URL Rewrite and Application Request Routing as the reverse proxy, with a certificate from AD CS. Preserve the host header (`preserveHostHeader="true"`) and disable response buffering for the proxied site.
 - Restrict the env/config and the database folder with NTFS permissions to that service account and administrators.
-- Replace `backup.sh` with a scheduled task that runs `sqlite3.exe secanalyst.db "VACUUM INTO '...'"`.
+- Replace `backup.sh` with a scheduled task that runs `sqlite3.exe castellan.db "VACUUM INTO '...'"`.
 
 These Windows steps were not tested as part of the build.
 

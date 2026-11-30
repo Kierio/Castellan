@@ -18,7 +18,7 @@ const PAGES: Record<string, { title: string; body: string; action: string }> = {
   },
   denied: {
     title: "You do not have access",
-    body: "Your account signed in successfully but has not been given a role in SecAnalyst. Ask the Security Analyst to assign you the Viewer or Admin role.",
+    body: "Your account signed in successfully but has not been given a role in Castellan. Ask the Security Analyst to assign you the Viewer or Admin role.",
     action: "Try a different account",
   },
   error: { title: "Sign-in did not complete", body: "", action: "Try again" },

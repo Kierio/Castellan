@@ -41,7 +41,7 @@ export function buildCard(message: TeamsMessage, baseUrl: string) {
           version: "1.4",
           body,
           actions: message.path
-            ? [{ type: "Action.OpenUrl", title: "Open in SecAnalyst", url: `${baseUrl.replace(/\/$/, "")}${message.path}` }]
+            ? [{ type: "Action.OpenUrl", title: "Open in Castellan", url: `${baseUrl.replace(/\/$/, "")}${message.path}` }]
             : [],
         },
       },
@@ -70,7 +70,7 @@ export function forCover(message: TeamsMessage, cover: CoverSettings, now: Date)
   return {
     ...message,
     title: `For ${cover.deputy} (covering): ${message.title}`,
-    facts: [...(message.facts ?? []), ["What to do", "Open SecAnalyst and choose Cover for the steps and who to call."]],
+    facts: [...(message.facts ?? []), ["What to do", "Open Castellan and choose Cover for the steps and who to call."]],
   };
 }
 
@@ -123,7 +123,7 @@ export const teams: Connector = {
     const env = getEnv();
     const message = {
       kind: "test",
-      title: "SecAnalyst test message",
+      title: "Castellan test message",
       text: "If you can read this, Teams notifications are working.",
     };
     await post(message, env.TEAMS_WEBHOOK_URL as string);

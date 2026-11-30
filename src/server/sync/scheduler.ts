@@ -20,8 +20,8 @@ const TICK_MS = 60_000;
 const DAY = 86_400_000;
 
 const globalForScheduler = globalThis as unknown as {
-  __secanalystScheduler?: NodeJS.Timeout;
-  __secanalystTicking?: boolean;
+  __castellanScheduler?: NodeJS.Timeout;
+  __castellanTicking?: boolean;
 };
 
 /**
@@ -64,8 +64,8 @@ export function isDue(
 }
 
 async function tick() {
-  if (globalForScheduler.__secanalystTicking) return;
-  globalForScheduler.__secanalystTicking = true;
+  if (globalForScheduler.__castellanTicking) return;
+  globalForScheduler.__castellanTicking = true;
   try {
     const db = getDb();
     ensureConnectorStates();
@@ -92,7 +92,7 @@ async function tick() {
   } catch (error) {
     console.error("scheduler tick failed:", error instanceof Error ? error.message : error);
   } finally {
-    globalForScheduler.__secanalystTicking = false;
+    globalForScheduler.__castellanTicking = false;
   }
 }
 
@@ -101,12 +101,12 @@ async function tick() {
  * timer is enough; connector leases guard against overlap if that changes.
  */
 export function startScheduler() {
-  if (globalForScheduler.__secanalystScheduler) return;
+  if (globalForScheduler.__castellanScheduler) return;
   runSeeds();
   ensureConnectorStates();
   ensureTaskInstances(new Date());
   const timer = setInterval(() => void tick(), TICK_MS);
   timer.unref?.();
-  globalForScheduler.__secanalystScheduler = timer;
+  globalForScheduler.__castellanScheduler = timer;
   setTimeout(() => void tick(), 1500).unref?.();
 }

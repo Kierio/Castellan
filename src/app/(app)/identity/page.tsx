@@ -144,7 +144,7 @@ export default async function IdentityPage({ searchParams }: { searchParams: Sea
       {view === "inactive" ? (
         <Card
           title="Enabled accounts nobody is using"
-          description="No sign-in for 90 days, or never used a month after the account was created. SecAnalyst has no HR feed, so it cannot know who has left: an enabled account that has gone quiet is the usual sign. Confirm with the person's manager, then disable it. Emergency access accounts also appear here and should stay enabled."
+          description="No sign-in for 90 days, or never used a month after the account was created. Castellan has no HR feed, so it cannot know who has left: an enabled account that has gone quiet is the usual sign. Confirm with the person's manager, then disable it. Emergency access accounts also appear here and should stay enabled."
           flush
         >
           {!signIns ? (

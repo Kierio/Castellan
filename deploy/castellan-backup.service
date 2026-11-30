@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the Castellan database
+
+[Service]
+Type=oneshot
+User=castellan
+Group=castellan
+Environment=DATABASE_PATH=/var/lib/castellan/castellan.db
+Environment=BACKUP_DIR=/var/backups/castellan
+ExecStart=/opt/castellan/deploy/backup.sh

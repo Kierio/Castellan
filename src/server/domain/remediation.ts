@@ -218,8 +218,8 @@ export function describeItem(item: RemediationRow, now = new Date()): { descript
   if (hosts.length > 50) lines.push(`… and ${hosts.length - 50} more. See the link below for the full list.`);
   lines.push(
     "",
-    "This issue is closed in SecAnalyst only when the scanner no longer reports the problem.",
-    `Raised from SecAnalyst: ${getEnv().APP_BASE_URL.replace(/\/$/, "")}/vulnerabilities/remediation/${item.id}`,
+    "This issue is closed in Castellan only when the scanner no longer reports the problem.",
+    `Raised from Castellan: ${getEnv().APP_BASE_URL.replace(/\/$/, "")}/vulnerabilities/remediation/${item.id}`,
   );
   return { description: lines.join("\n"), labels: ["security", "vulnerability", ...(anyKev ? ["kev"] : [])] };
 }

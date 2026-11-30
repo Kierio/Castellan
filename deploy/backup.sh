@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Consistent backup of the SecAnalyst database.
+# Consistent backup of the Castellan database.
 #
 # Uses VACUUM INTO, which is safe while the app is running. Never copy the
 # live .db / .db-wal files directly: the copy can be torn.
@@ -8,13 +8,13 @@
 # the server itself, and copy them off the box with your normal backup tool.
 set -euo pipefail
 
-DB="${DATABASE_PATH:-/var/lib/secanalyst/secanalyst.db}"
-DEST="${BACKUP_DIR:-/var/backups/secanalyst}"
+DB="${DATABASE_PATH:-/var/lib/castellan/castellan.db}"
+DEST="${BACKUP_DIR:-/var/backups/castellan}"
 KEEP_DAYS="${KEEP_DAYS:-14}"
 
 umask 077
 mkdir -p "$DEST"
-OUT="$DEST/secanalyst-$(date +%F-%H%M).db"
+OUT="$DEST/castellan-$(date +%F-%H%M).db"
 
 sqlite3 "$DB" "VACUUM INTO '$OUT'"
 
@@ -25,5 +25,5 @@ if [ "$(sqlite3 "$OUT" 'PRAGMA integrity_check')" != "ok" ]; then
     exit 1
 fi
 
-find "$DEST" -name 'secanalyst-*.db' -mtime +"$KEEP_DAYS" -delete
+find "$DEST" -name 'castellan-*.db' -mtime +"$KEEP_DAYS" -delete
 echo "Backup written to $OUT"

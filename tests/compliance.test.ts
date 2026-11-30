@@ -366,7 +366,7 @@ describe("evidence log", () => {
     setSetting("reading.identity", { users: 100, mfaRegistered: 91, globalAdmins: 3 });
     expect(recordMeasureEvidence(new Date(NOW.getTime() + 3_600_000)).added).toBeGreaterThan(5);
     expect(mine()).toHaveLength(1);
-    expect(mine()[0]).toMatchObject({ kind: "measure", ref: `mfa_registered:${monthKey(NOW)}`, createdBy: "SecAnalyst" });
+    expect(mine()[0]).toMatchObject({ kind: "measure", ref: `mfa_registered:${monthKey(NOW)}`, createdBy: "Castellan" });
     expect(mine()[0].summary).toContain("91%");
     expect(mine()[0].summary).toContain("Not met");
 

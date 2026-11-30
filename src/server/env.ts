@@ -9,7 +9,7 @@ const optional = z
 const schema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   APP_BASE_URL: z.string().url().default("http://localhost:3000"),
-  DATABASE_PATH: z.string().default("./data/secanalyst.db"),
+  DATABASE_PATH: z.string().default("./data/castellan.db"),
 
   AUTH_MODE: z.enum(["dev", "entra"]).optional(),
   DEV_ROLE: z.enum(["Admin", "Viewer"]).default("Admin"),

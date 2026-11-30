@@ -178,11 +178,11 @@ describe("Azure, Auvik, KEV, Jira, Teams", () => {
   });
 
   it("builds a Teams Adaptive Card with a link back to the app", () => {
-    const card = buildCard({ kind: "alert", title: "T", text: "Body", facts: [["Severity", "High"]], path: "/alerts/7" }, "https://secanalyst.corp.example/");
+    const card = buildCard({ kind: "alert", title: "T", text: "Body", facts: [["Severity", "High"]], path: "/alerts/7" }, "https://castellan.corp.example/");
     const content = card.attachments[0].content;
     expect(card.type).toBe("message");
     expect(card.attachments[0].contentType).toBe("application/vnd.microsoft.card.adaptive");
-    expect(content.actions[0]).toMatchObject({ type: "Action.OpenUrl", url: "https://secanalyst.corp.example/alerts/7" });
+    expect(content.actions[0]).toMatchObject({ type: "Action.OpenUrl", url: "https://castellan.corp.example/alerts/7" });
     expect(content.body).toHaveLength(3);
   });
 });

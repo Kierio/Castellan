@@ -97,7 +97,7 @@ export function recordMeasureEvidence(now: Date): { added: number; controls: num
           kind: "measure",
           summary: `${measure.label}: ${reading.display} (target: ${measure.targetLabel.toLowerCase()}).${verdict} ${reading.detail}`,
           ref: `${measure.key}:${month}`,
-          createdBy: "SecAnalyst",
+          createdBy: "Castellan",
         })
         .run();
       added++;

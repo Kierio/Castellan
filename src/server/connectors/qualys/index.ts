@@ -43,7 +43,7 @@ async function call(path: string, params: Record<string, string>): Promise<XmlNo
     form: params,
     accept: "application/xml",
     // Qualys rejects API calls that lack this header.
-    headers: { Authorization: `Basic ${auth}`, "X-Requested-With": "SecAnalyst" },
+    headers: { Authorization: `Basic ${auth}`, "X-Requested-With": "Castellan" },
     timeoutMs: 180_000,
     conflictMeansThrottled: true,
   });

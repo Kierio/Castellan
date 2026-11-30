@@ -146,7 +146,7 @@ export const TASK_SEEDS: TaskSeed[] = [
   t("q-tabletop", "quarterly", "Respond", "Incident response tabletop", "Walk one playbook through with IT and management. Record the gaps."),
   t("q-external", "quarterly", "Posture", "Review the external attack surface", "Check public DNS, exposed services and certificates for anything unexpected."),
   t("q-tokens", "quarterly", "Governance", "Check API token and certificate expiry", "Renew this app's connector credentials and any others close to expiry."),
-  t("q-restore-db", "quarterly", "Resilience", "Restore drill for this app", "Restore the SecAnalyst database backup to a test location and confirm it opens."),
+  t("q-restore-db", "quarterly", "Resilience", "Restore drill for this app", "Restore the Castellan database backup to a test location and confirm it opens."),
 
   t("a-policies", "annual", "Governance", "Review security policies", "Review and re-approve each policy. Record the approval date."),
   t("a-ce", "annual", "Compliance", "Renew Cyber Essentials", "Complete the self-assessment before the certificate lapses.", "/compliance/cyber-essentials"),
